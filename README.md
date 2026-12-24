@@ -1,8 +1,163 @@
 # Electric Guitar
 
+A guitar processor: plug in, pick a sound, play. Fifteen modules from input trim to looper, 66 patches, a tuner and a metronome, as a **standalone app** (ASIO on Windows) and a **VST3 plugin**, built from one C++ codebase. The original browser version is still here and is described at the end.
+
+![The panel](docs/img/panel.png)
+
+## Get it running (Windows)
+
+You need Visual Studio 2022 with "Desktop development with C++", CMake 3.22 or newer, and Git. The build downloads JUCE 9 by itself.
+
+```bash
+build.cmd
+```
+
+That produces
+
+- `build\src\app\ElectricGuitar_artefacts\Release\Standalone\Electric Guitar.exe`
+- `build\src\app\ElectricGuitar_artefacts\Release\VST3\Electric Guitar.vst3`
+
+`build.cmd install` also copies the VST3 into `C:\Program Files\Common Files\VST3` (run it as administrator). Every push is also built by GitHub Actions; the `electric-guitar-windows` artifact of a run holds the same two files.
+
+On first start the app looks for an ASIO driver, prefers a Focusrite/Scarlett if it finds one, and asks for 48 kHz and a 128-sample buffer. **AUDIO** opens the device settings, **PWR** starts and stops the device, and the choice is remembered.
+
+Linux (ALSA): `cmake --preset default && cmake --build --preset default`, with the packages `libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxi-dev libfreetype-dev libfontconfig1-dev libgl-dev`. macOS should build the same way but has not been tried.
+
+## Playing
+
+**Patches.** Click the patch name (or press `P`) for the browser. A patch sets every effect and its own level; input gain, master volume, tempo and the looper stay where you put them. Every patch has two scenes, **A** and **B**: where a song builds, B is the loud part, and `Tab` (or a footswitch on MIDI CC 64) switches between them; echoes and reverb tails ring out instead of being cut. **SAVE** stores what you hear in the User bank (`patches.json` in the app's data folder, same format as `patches/factory.json`).
+
+| Bank | Patches |
+|---|---|
+| Essentials | Glass (A/B) · Chime (A/B) · Tweed (A/B) · Stack (A/B) · Modern (A/B) · Jazz Box · Acoustic · Twelve · Octave Fuzz · Shimmer |
+| Dire Straits | Lady Writer · Water Of Love |
+| Steve Earle | Guitar Town · Copperhead Road (A/B) |
+| Khruangbin | White Gloves · The Number 4 · Mariella |
+| New Order | Ceremony · Age of Consent · Regret |
+| The Cure | Boys Don't Cry · Just Like Heaven · Friday I'm in Love |
+| The Durutti Column | Sketch for Summer · Sketch for Dawn · Otis |
+| The Strokes | Barely Legal · Hard To Explain · Take It Or Leave It · Reptilia · 12:51 · Under Control · Heart In a Cage · You Only Live Once |
+| Third Eye Blind | Semi-Charmed Life · Losing a Whole Year · Motorcycle Drive By (A/B) |
+| Built To Spill | Carry the Zero · Randy Described Eternity · Goin' Against Your Mind |
+| Muse | Plug in Baby · Stockholm Syndrome · Knights of Cydonia |
+| Alcest | Souvenirs · Sur L'Océan · Protection |
+| Radiohead | My Iron Lung (A/B) · Just (A/B) · Weird Fishes · Paranoid Android (A/B) |
+| Sonic Youth | Kool Thing · Incinerate · Superstar |
+| Classic | Clean · Sparkle · Blues · Crunch · Classic Rock · High Gain · Lead · Fuzz · Funk · Surf · Ambient · Shoegaze · Dry |
+
+All patches are levelled to the same loudness, so switching never jumps in volume; scene B of an A/B patch sits 2.5 dB above A.
+
+**Modules**, in signal order. Click a module's name or its tag on the display to switch it on or off; the button at its top right lists its presets.
+
+| | Module | What it does |
+|---|---|---|
+| IN | Input | Trim, level meter, which interface input the guitar is on (1, 2 or both) |
+| NS | Noise | Gate with hysteresis and hold |
+| CP | Comp | Soft-knee compressor with parallel mix |
+| PT | Pitch | Pitch shifter: octaves, fifths, detune, 12-string |
+| FL | Filter | Envelope- and LFO-swept filter: auto-wah, parked wah, synth sweeps |
+| DR | Drive | Seven pedals: overdrive, crunch, distortion, fuzz, Rat, gated fuzz, octave fuzz |
+| AMP | Amp | Six amplifiers (clean, tweed, chime, crunch, lead, jazz) with their own tone stacks, power-amp sag and presence |
+| EQ | EQ | Low shelf, sweepable mid, high shelf |
+| CB | Cab | Eight speaker cabinets with mic position, including a resonator and an acoustic body |
+| MD | Mod | Chorus, flanger, phaser, vibrato, tremolo / pan, double-tracking |
+| DL | Delay | Digital, tape, ping-pong, three-head; tempo sync |
+| RV | Reverb | Room, hall, plate, spring, shimmer |
+| LP | Looper | Record, play, overdub; free or locked to bars |
+| OUT | Output | Volume, patch level, meters, safety limiter |
+| TP | Tempo | Metronome with count-in and tap tempo |
+
+**Knobs:** drag up or down (`Shift` for fine), mouse wheel, double-click for the default, `Alt`-click to type a value. Stepped knobs open a list when clicked.
+
+| Key | |
+|---|---|
+| `Space` / `Enter` / `Backspace` | Looper: record → play → overdub / stop / clear (standalone app only; a host keeps these keys) |
+| `Tab` or `B` | Scene A / B |
+| `←` `→` | Previous / next patch |
+| `1`–`9`, `0` | Patch 1–10 of the current bank (for USB footswitches that send number keys) |
+| `P` | Patch browser |
+| `T` | Tuner (mutes the output while it is up) |
+| `M` | Mute |
+| `K` / `.` | Metronome start-stop / tap tempo |
+| `D` | Diagnostics |
+| `Ctrl+S` | Save patch |
+
+**MIDI:** program change selects a patch, CC 64 selects the scene (≥ 64 = B), CC 80 is the looper's main button, CC 81 stops it.
+
+## Latency
+
+The point of the native version. The browser version measures 73–88 ms on a Scarlett 6i6; a native ASIO path at a 64–128 sample buffer should be under 12 ms.
+
+- The display's **LATENCY** is what the driver reports (input + output) plus what the effects add. The effects add nothing except Drive (3 samples) and Amp (4 samples), about 0.15 ms together at 48 kHz.
+- Drivers can misreport. **DIAG → Measure round trip** plays clicks and listens for them: patch an output of the interface into the guitar input with a cable and it shows the real figure, which then replaces the reported one on the display.
+- **DIAG** also shows CPU load, per-module cost, dropouts reported by the driver, blocks that overran, and the session log. **Copy report** puts all of it on the clipboard.
+
+Processing cost where it was built (one core of a 2.1 GHz Xeon, 64-sample blocks at 48 kHz): 3.3 % of a block on average across all patches, 5.9 % for the heaviest. `docs/bench.json` has the numbers per patch and per module; `gx bench` reproduces them on your machine.
+
+## What has been verified, and what has not
+
+Verified here, on Linux:
+
+- 56 tests pass: the building blocks, each module, engine invariants (limiter ceiling, identical output at any buffer size, click-free bypass, random knob-twisting, recovery from garbage input), every patch for safety and loudness, golden fingerprints of every patch, and sample-level parity with the web version's worklets (gate, compressor, limiter, envelope filter, modulation) run under Node.
+- The standalone app starts, draws every page in both themes, and passes its own `--selftest` (every patch and scene through the audio path, every shortcut, save / reload / delete of a user patch, state round trip).
+- The VST3 passes [pluginval](https://github.com/Tracktion/pluginval) at strictness 10.
+
+Not verified:
+
+- **Nobody has listened to it.** The tones were voiced by measurement (frequency responses, harmonic content, loudness, decay times) against descriptions of the songs, not by ear and not against the recordings. Expect to adjust to taste; the patches are a starting point for each song, not a capture of it.
+- **Windows on real hardware.** It was written on Linux. CI builds it with MSVC on Windows and runs the tests, the benchmark, the app's `--selftest` and pluginval there, but nobody has run it with an audio interface: ASIO, the Scarlett auto-pick and the 12 ms target are untested.
+- Web parity for Drive, EQ, Cab, Delay and Reverb is by formula rather than by test, because the web version uses the browser's own nodes there. Amp, Pitch, Looper, shimmer and the extra drive modes are new and have no web counterpart. The reverb is algorithmic (a feedback delay network), not the convolution the plan suggested; the cabinets are filter models, not impulse responses.
+- No installer.
+
+## Building and testing
+
+```bash
+scripts/check.sh
+```
+
+(`check.cmd` on Windows.) Builds the DSP core without JUCE, runs every test, checks patch loudness and runs the benchmark. The same runs in CI on Linux and Windows.
+
+| | |
+|---|---|
+| `cmake --preset dsp` | DSP core, tests and the `gx` tool only; no JUCE, builds in under a minute |
+| `cmake --preset default` | Everything, including the app and the plugin |
+| `gx info` | Modules, parameters, presets, patches |
+| `gx render --patch "Reptilia" --in di.wav --out out.wav` | Run a recording (or a built-in test phrase) through a patch |
+| `gx bench` | Cost per patch and per module |
+| `gx level` | Loudness of every patch; `scripts/level.py` writes the trims back into `patches/factory.json` |
+| `gx_tests patches.golden --update` | Accept the current sound as the new reference after a deliberate change |
+| `"Electric Guitar" --selftest` | Drive the whole app without a sound card |
+| `"Electric Guitar" --screenshot panel.png --patch "Glass"` | Render the panel to a file |
+
+```
+src/dsp/            the whole signal path: plain C++20, no dependencies
+  core/             filters, oversampling, waveshapers, delay lines, tone stack, pitch shifter, limiter
+  modules/*.cpp     one file per module; the build picks them up by name
+  engine.*          chain, bypass crossfades, limiter, metering, CPU accounting, latency probe
+  patches.*         patch format and bank;  tuner.*  YIN;  log.*  lock-free logger
+src/app/            JUCE: Processor (plugin), Editor and widgets (panel), Standalone (device handling)
+patches/factory.json  the factory bank, embedded at build time
+tests/              unit, safety, golden, fuzz and web-parity tests
+tools/gx.cpp        the offline tool
+```
+
+**Adding a module:** create `src/dsp/modules/name.cpp` implementing `gx::Module` (see `module.h`) and re-run CMake. It gets a slot in the chain at its `order`, host parameters, a card on the panel, presets, bypass and patch support.
+
+**Adding patches:** edit `patches/factory.json` (format at the top of `src/dsp/patches.h`), try it with `gx render --bank patches/factory.json --patch "Name"`, then `python3 scripts/level.py` and `gx_tests patches.golden --update`.
+
+## Licences
+
+- **JUCE 9** is dual-licensed: AGPLv3 or a commercial JUCE licence. Building and playing this yourself is fine either way. If you distribute the app or plugin, you must either comply with the AGPLv3 (which means publishing the source under it) or hold a commercial JUCE licence.
+- The **ASIO SDK** bundled with JUCE is under the Steinberg ASIO licence or GPLv3; the same applies to distributing a build with ASIO enabled. "ASIO" is a trademark of Steinberg.
+- **JetBrains Mono** (the panel's typeface, in `assets/fonts`) is under the SIL Open Font License.
+
+---
+
+## The web version
+
 Guitar in → effects → speakers, in Chrome or Edge. No build step, no dependencies.
 
-## Start
+### Start
 
 1. Double-click **`start.cmd`**. It serves this folder on `http://localhost:8137` through `serve.py`, with caching off so updated files always load, and opens it. Chrome remembers the mic permission there.
 2. Press **PWR** and allow microphone access.
@@ -11,7 +166,7 @@ Guitar in → effects → speakers, in Chrome or Edge. No build step, no depende
 
 Use an audio interface plus headphones or monitors. A laptop mic into laptop speakers will feed back.
 
-## Latency
+### Latency in the browser
 
 Browsers can't use ASIO, so most of the delay comes from Windows and the browser's audio buffers, not from the effects. `LAT` on the display is an estimate. The footer breaks it down: buffer mode, output, input and effects (`MIN · OUT 7.0 + IN 10.0 + FX 0.1 MS`). The browser's internal input buffering isn't reported, so the real figure is a little higher.
 
@@ -28,7 +183,7 @@ What you can do:
 - **Avoid Bluetooth output,** which adds 100 ms or more.
 - **Keep it quiet.** Close other audio apps and keep the GX-01 tab in the foreground.
 
-## Panel
+### Panel
 
 | # | Module | What it does |
 |---|--------|--------------|
@@ -55,7 +210,7 @@ Set **CLICK** to 0 to hear only the count-in.
 
 **Knobs:** drag up or down (`Shift` for fine control). Click a knob, then use the mouse wheel or arrow keys. Double-click resets it.
 
-## Code layout
+### Code layout
 
 ```
 index.html            frame markup + script tags
@@ -74,7 +229,7 @@ start.cmd, serve.py   local no-cache server + launcher
 
 Classic `<script>` tags rather than ES modules, so the page could also run from `file://`. That path hasn't been tested; `start.cmd` is the tested way in.
 
-## Adding a module
+### Adding a module
 
 Create `js/modules/name.js`, add a `<script>` tag before `js/patches.js`, and you're done. The frame builds the card, knobs, preset menu and bypass button, wires it into the chain at `order`, and handles saving.
 

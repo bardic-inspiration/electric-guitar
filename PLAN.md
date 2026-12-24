@@ -1,5 +1,42 @@
 # Electric Guitar · plan: port to JUCE (C++)
 
+## Status
+
+The port is written. `README.md` describes what exists and how to build it; this section records how it differs from the plan below, which is kept as written.
+
+| Milestone | State |
+|---|---|
+| 1. Skeleton: CMake, standalone with ASIO, VST3 | Done. JUCE 9.0.7 via FetchContent; JUCE 9 ships the ASIO SDK, so nothing is downloaded separately. **Raw latency on the Scarlett has not been measured**: it was written on a machine without Windows or an interface. |
+| 2. Tests, metrics, logging | Done: 56 tests in five groups, loopback probe, CPU and per-module accounting, lock-free session log with rotation, `gx bench`. |
+| 3. Core modules | Done: IN, OUT, limiter, noise, comp, EQ, filter. Gate, compressor, limiter and filter match the web worklets sample for sample (tested under Node). |
+| 4. Drive and cab | Done. Drive keeps the web modes and adds Rat, gated and octave fuzz. Cab is a filter model with eight voicings, not convolution. |
+| 5. Time-based effects | Done: mod, delay, reverb, tempo and metronome. Reverb is an algorithmic feedback delay network, not `dsp::Convolution`. |
+| 6. Patches and UI | Done: the 13 web patches as JSON ("Classic" bank) plus 53 new ones; panel in the web version's style. |
+| 7. Polish | Tuner, device auto-pick and footswitch keys done. **No installer.** |
+
+Added beyond the plan: an amp module (six models with circuit-derived tone stacks), a pitch shifter, a looper, shimmer reverb, A/B scenes per patch, loudness-levelled patches, MIDI program change and scene switching, a patch browser, user patches, a self-test mode and screenshot mode for the app.
+
+Differences in approach:
+
+- The DSP does not use JUCE at all. `src/dsp` is a plain C++20 library with its own `Module` interface (`prepare`, `control`, `process`, `latency`), so tests and the benchmark link it without JUCE and build in under a minute. JUCE wraps it in one `AudioProcessor`.
+- Parameters live in `AudioProcessorValueTreeState` for the host, mirrored into a flat atomic array the engine reads. Smoothing is done in the modules, per control tick (about 0.7 ms), counted in samples so the output does not depend on the buffer size.
+- Log levels are error, warn, info, debug (no trace).
+- Results file: `docs/bench.json` is the latest benchmark; CI uploads one per run rather than appending to a history.
+
+Against the success criteria:
+
+- *Round trip under 12 ms on the Scarlett 6i6*: **not measured.** The app reports the driver's figures and can measure the real one by loopback (DIAG → Measure round trip).
+- *All patches without dropouts at a 128-sample buffer*: not tested on hardware. Offline, the heaviest patch uses about 6 % of a 64-sample block on one 2.1 GHz core.
+- *Tests and benchmark from one command*: `scripts/check.sh` / `check.cmd`, and in CI.
+
+Open decisions, as they were settled:
+
+- C++20, CMake, JUCE via FetchContent.
+- JUCE 9 is AGPLv3 or commercial: fine for personal use; sharing binaries means complying with the AGPLv3 or buying a licence. The bundled ASIO SDK is Steinberg-licensed or GPLv3.
+- The web version stays, and both read the same patch data in spirit: the Classic bank is the web version's patches, but the web version has not been changed to load `patches/factory.json`.
+
+---
+
 ## The problem
 
 The browser version (this folder) has about 73–88 ms of latency. Footer reading on a Scarlett 6i6:

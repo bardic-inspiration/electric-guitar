@@ -1,0 +1,343 @@
+// The standalone app: one window around the plugin, plus the sound card. On Windows it looks for
+// an ASIO driver first (that is what gets the round trip under 12 ms); everywhere it remembers
+// the device you chose.
+//
+//   "Electric Guitar" [--patch <name>] [--dark | --light] [--list-devices]
+//                     [--screenshot <file.png> [--view browser|diag|tuner] [--scene b]]
+//                     [--selftest]     drive every patch, key and page without a sound card; exit 0 if all is well
+#include <juce_core/system/juce_TargetPlatform.h>
+
+#if JucePlugin_Build_Standalone
+
+#include <cmath>
+#include <cstdio>
+#include <juce_audio_utils/juce_audio_utils.h>
+#include "Editor.h"
+#include "Processor.h"
+#include "analysis.h"
+#include "log.h"
+
+extern juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
+
+namespace gxapp {
+using gx::LogLevel;
+using gx::logf;
+
+class MainWindow : public juce::DocumentWindow {
+ public:
+  explicit MainWindow(Processor& p)
+      : juce::DocumentWindow("Electric Guitar", pal().panel, juce::DocumentWindow::minimiseButton | juce::DocumentWindow::closeButton), proc_(p) {
+    setUsingNativeTitleBar(true);
+    editor_.reset(dynamic_cast<Editor*>(p.createEditorAndMakeActive()));
+    setContentNonOwned(editor_.get(), true);
+    setResizable(true, false);
+    setResizeLimits(int(Editor::kW * 0.6), int(Editor::kH * 0.6), int(Editor::kW * 2.5), int(Editor::kH * 2.5));
+    if (auto* c = getConstrainer()) c->setFixedAspectRatio(double(Editor::kW) / double(Editor::kH));
+    centreWithSize(getWidth(), getHeight());
+  }
+  ~MainWindow() override {
+    clearContentComponent();
+    if (editor_) proc_.editorBeingDeleted(editor_.get());
+    editor_.reset();
+  }
+  void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
+  Editor* editor() { return editor_.get(); }
+
+ private:
+  Processor& proc_;
+  std::unique_ptr<Editor> editor_;
+};
+
+class App : public juce::JUCEApplication, public StandaloneHost, private juce::ChangeListener {
+ public:
+  const juce::String getApplicationName() override { return "Electric Guitar"; }
+  const juce::String getApplicationVersion() override { return GX_VERSION; }
+  bool moreThanOneInstanceAllowed() override { return false; }
+
+  void initialise(const juce::String&) override {
+    const juce::StringArray args = getCommandLineParameterArray();
+    const auto option = [&args](const char* name) { const int i = args.indexOf(name); return i >= 0 && i + 1 < args.size() ? args[i + 1] : juce::String(); };
+
+    juce::AudioProcessor::setTypeOfNextNewPlugin(juce::AudioProcessor::wrapperType_Standalone);
+    proc_.reset(dynamic_cast<Processor*>(createPluginFilter()));
+    juce::AudioProcessor::setTypeOfNextNewPlugin(juce::AudioProcessor::wrapperType_Undefined);
+    proc_->host = this;
+    auto& set = proc_->settings();
+
+    if (args.contains("--list-devices")) { listDevices(); quit(); return; }
+
+    juce::MemoryBlock state;
+    if (state.fromBase64Encoding(set.getValue("state")) && state.getSize() > 0) proc_->setStateInformation(state.getData(), int(state.getSize()));
+    if (option("--patch").isNotEmpty()) {
+      const int i = proc_->bank.find(U(option("--patch")));
+      if (i >= 0) proc_->selectPatch(i, option("--scene").equalsIgnoreCase("b"));
+    }
+    if (args.contains("--dark")) set.setValue("dark", true);
+    if (args.contains("--light")) set.setValue("dark", false);
+
+    const juce::String shot = option("--screenshot");
+    // First run: as large as fits comfortably. Later runs: the size it was left at, if it still fits.
+    if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+      const auto area = display->userBounds;
+      const double fit = juce::jmin(0.9 * area.getHeight() / double(Editor::kH), 0.96 * area.getWidth() / double(Editor::kW));
+      const double want = shot.isNotEmpty() ? 1.0 : set.getDoubleValue("scale", juce::jmin(fit, 1.25));
+      set.setValue("scale", juce::jlimit(0.6, juce::jmax(0.6, fit), want));
+    }
+
+    const bool selfTest = args.contains("--selftest");
+    player_.setProcessor(proc_.get());
+    if (shot.isEmpty() && !selfTest) openDevice();
+    window_ = std::make_unique<MainWindow>(*proc_);
+    window_->setVisible(true);
+
+    if (selfTest) {
+      juce::Timer::callAfterDelay(300, [this] { setApplicationReturnValue(runSelfTest()); quit(); });
+      return;
+    }
+    if (shot.isNotEmpty()) {
+      const juce::String view = option("--view");
+      if (auto* e = window_->editor()) {
+        if (view == "browser") e->showBrowser(true);
+        if (view == "diag") e->showDiagnostics(true);
+        if (view == "tuner") proc_->setTuner(true);
+      }
+      playDemo(view == "tuner");
+      juce::Timer::callAfterDelay(900, [this, shot] {
+        if (auto* e = window_ ? window_->editor() : nullptr) {
+          const juce::Image img = e->createComponentSnapshot(e->getLocalBounds(), true, 2.0f);
+          juce::File out = juce::File::getCurrentWorkingDirectory().getChildFile(shot);
+          out.deleteFile();
+          juce::FileOutputStream os(out);
+          juce::PNGImageFormat png;
+          if (os.openedOk()) png.writeImageToStream(img, os);
+        }
+        quit();
+      });
+    }
+  }
+
+  void shutdown() override {
+    if (proc_) {
+      saveState();
+      dm_.removeChangeListener(this);
+      dm_.removeAudioCallback(&player_);
+      dm_.removeMidiInputDeviceCallback({}, &player_);
+      player_.setProcessor(nullptr);
+      window_.reset();
+      dm_.closeAudioDevice();
+      proc_->settings().saveIfNeeded();
+      proc_.reset();
+    }
+    gx::Log::get().close();
+  }
+
+  void systemRequestedQuit() override { quit(); }
+
+  // ---- StandaloneHost
+  DeviceInfo device() const override {
+    DeviceInfo d;
+    d.error = error_;
+    if (auto* dev = dm_.getCurrentAudioDevice()) {
+      d.open = dev->isOpen();
+      d.type = dev->getTypeName();
+      d.name = dev->getName();
+      d.sampleRate = dev->getCurrentSampleRate();
+      d.block = dev->getCurrentBufferSizeSamples();
+      d.inLatency = dev->getInputLatencyInSamples();
+      d.outLatency = dev->getOutputLatencyInSamples();
+      d.xruns = juce::jmax(0, dev->getXRunCount());
+      d.bits = dev->getCurrentBitDepth();
+    }
+    return d;
+  }
+  bool power() const override { return dm_.getCurrentAudioDevice() != nullptr; }
+  void setPower(bool on) override {
+    if (on) { dm_.restartLastAudioDevice(); if (!dm_.getCurrentAudioDevice()) openDevice(); }
+    else dm_.closeAudioDevice();
+    logf(LogLevel::Info, "audio", on ? "power on" : "power off");
+  }
+  void showAudioSettings() override {
+    auto* sel = new juce::AudioDeviceSelectorComponent(dm_, 1, 2, 2, 2, true, false, true, false);
+    sel->setSize(520, 440);
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned(sel);
+    o.dialogTitle = "Audio";
+    o.dialogBackgroundColour = pal().panel;
+    o.escapeKeyTriggersCloseButton = true;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    o.componentToCentreAround = window_.get();
+    o.launchAsync();
+  }
+
+ private:
+  void changeListenerCallback(juce::ChangeBroadcaster*) override {
+    saveState();
+    const DeviceInfo d = device();
+    if (d.open)
+      logf(LogLevel::Info, "audio", "device: %s / %s, %.0f Hz, %d samples, in %d + out %d samples of latency", d.type.toRawUTF8(), d.name.toRawUTF8(), d.sampleRate, d.block,
+           d.inLatency, d.outLatency);
+  }
+
+  void saveState() {
+    auto& set = proc_->settings();
+    juce::MemoryBlock state;
+    proc_->getStateInformation(state);
+    set.setValue("state", state.toBase64Encoding());
+    if (opened_)
+      if (const auto xml = dm_.createStateXml()) set.setValue("audio", xml.get());
+  }
+
+  // Low-latency drivers first, and an interface before the laptop's own sound chip.
+  void openDevice() {
+    auto& set = proc_->settings();
+    const auto saved = set.getXmlValue("audio");
+    error_ = dm_.initialise(2, 2, saved.get(), true);
+    if (!saved) {
+      for (auto* type : dm_.getAvailableDeviceTypes()) {
+        if (type->getTypeName() != "ASIO") continue;
+        type->scanForDevices();
+        const juce::StringArray names = type->getDeviceNames();
+        if (names.isEmpty()) break;
+        juce::String pick = names[0];
+        for (const auto& n : names)
+          if (n.containsIgnoreCase("focusrite") || n.containsIgnoreCase("scarlett")) { pick = n; break; }
+        dm_.setCurrentAudioDeviceType("ASIO", true);
+        auto setup = dm_.getAudioDeviceSetup();
+        setup.inputDeviceName = setup.outputDeviceName = pick;
+        setup.sampleRate = 48000;
+        setup.bufferSize = 128;
+        setup.useDefaultInputChannels = setup.useDefaultOutputChannels = true;
+        const juce::String err = dm_.setAudioDeviceSetup(setup, true);
+        if (err.isNotEmpty()) logf(LogLevel::Warn, "audio", "ASIO %s: %s", pick.toRawUTF8(), err.toRawUTF8());
+        else error_.clear();
+        break;
+      }
+      if (auto* dev = dm_.getCurrentAudioDevice(); dev && dev->getTypeName() != "ASIO") {
+        // no ASIO: ask the shared driver for a small buffer anyway
+        auto setup = dm_.getAudioDeviceSetup();
+        int best = setup.bufferSize;
+        for (int size : dev->getAvailableBufferSizes())
+          if (size >= 128 && (size < best || best < 128)) best = size;
+        if (best != setup.bufferSize) { setup.bufferSize = best; dm_.setAudioDeviceSetup(setup, true); }
+      }
+    }
+    if (!opened_) {
+      dm_.addAudioCallback(&player_);
+      dm_.addMidiInputDeviceCallback({}, &player_);
+      dm_.addChangeListener(this);
+      opened_ = true;
+    }
+    for (const auto& m : juce::MidiInput::getAvailableDevices()) dm_.setMidiInputDeviceEnabled(m.identifier, true);
+    if (error_.isNotEmpty()) logf(LogLevel::Warn, "audio", "no device: %s", error_.toRawUTF8());
+    changeListenerCallback(nullptr);
+  }
+
+  void listDevices() {
+    for (auto* type : dm_.getAvailableDeviceTypes()) {
+      type->scanForDevices();
+      std::printf("%s\n", type->getTypeName().toRawUTF8());
+      for (const auto& n : type->getDeviceNames(true)) std::printf("  in   %s\n", n.toRawUTF8());
+      for (const auto& n : type->getDeviceNames(false)) std::printf("  out  %s\n", n.toRawUTF8());
+    }
+  }
+
+  // Everything a player can reach, without a player: each patch and scene through the audio path,
+  // every page painted, every shortcut pressed, a patch saved and deleted, the state round-tripped.
+  int runSelfTest() {
+    int bad = 0;
+    const auto check = [&bad](bool ok, const char* what) { if (!ok) { bad++; std::printf("FAIL %s\n", what); } };
+    auto* e = window_->editor();
+    const double sr = 48000;
+    const int block = 96;
+    proc_->prepareToPlay(sr, block);
+    const gx::Audio in = gx::phrase("riff", sr, 2.0);
+    juce::AudioBuffer<float> buf(2, block);
+    juce::MidiBuffer midi;
+    size_t pos = 0;
+    const auto run = [&](int blocks) {
+      bool finite = true;
+      float peak = 0;
+      for (int b = 0; b < blocks; b++) {
+        if (pos + size_t(block) > in.l.size()) pos = 0;
+        buf.copyFrom(0, 0, in.l.data() + pos, block);
+        buf.copyFrom(1, 0, in.l.data() + pos, block);
+        pos += size_t(block);
+        proc_->processBlock(buf, midi);
+        for (int c = 0; c < 2; c++)
+          for (int i = 0; i < block; i++) { const float v = buf.getSample(c, i); finite = finite && std::isfinite(v); peak = juce::jmax(peak, std::abs(v)); }
+      }
+      return finite && peak <= 1.0f;
+    };
+    const auto paint = [e] { return e->createComponentSnapshot(e->getLocalBounds(), true, 1.0f).isValid(); };
+
+    for (int i = 0; i < proc_->bank.size(); i++) {
+      proc_->selectPatch(i);
+      check(run(30), "patch output (A)");
+      proc_->setScene(true);
+      check(run(20), "patch output (B)");
+    }
+    check(paint(), "paint panel");
+    e->showBrowser(true);  check(paint(), "paint browser");
+    e->showDiagnostics(true); run(10); check(paint(), "paint diagnostics");
+    e->showDiagnostics(false);
+    for (const char key : { 't', 't', 'm', 'm', 'p', 'p', 'd', 'd', 'k', 'k', '.', '.', 'b', '3', '0' }) check(e->keyPressed(juce::KeyPress(key, 0, juce::juce_wchar(key))), "key");
+    for (const int key : { juce::KeyPress::spaceKey, juce::KeyPress::spaceKey, juce::KeyPress::returnKey, juce::KeyPress::backspaceKey, juce::KeyPress::tabKey,
+                           juce::KeyPress::leftKey, juce::KeyPress::rightKey, juce::KeyPress::escapeKey }) {
+      check(e->keyPressed(juce::KeyPress(key)), "key");
+      check(run(8), "output after key");
+    }
+    proc_->setTuner(true);  run(40); check(paint(), "paint tuner");
+    proc_->setTuner(false);
+
+    // a user patch: save, find, reload from disk in a second bank, delete
+    proc_->selectPatch(proc_->bank.find("Lady Writer"));
+    proc_->setValue("amp.gain", 0.77f);
+    const int saved = proc_->saveUserPatch("Self Test", "made by --selftest");
+    check(saved >= 0 && proc_->bank.at(saved).user, "save user patch");
+    proc_->selectPatch(0);
+    proc_->selectPatch(proc_->bank.find("Self Test"));
+    check(std::abs(proc_->value("amp.gain") - 0.77f) < 1e-3f, "user patch recalls its values");
+    juce::MemoryBlock state;
+    proc_->getStateInformation(state);
+    proc_->selectPatch(0);
+    proc_->setStateInformation(state.getData(), int(state.getSize()));
+    check(proc_->patchName() == "Self Test" && std::abs(proc_->value("amp.gain") - 0.77f) < 1e-3f, "state round trip");
+    check(proc_->deleteUserPatch(proc_->bank.find("Self Test")), "delete user patch");
+    check(proc_->bank.find("Self Test") < 0, "user patch is gone");
+    check(run(20) && paint(), "still running at the end");
+    check(proc_->engine.perf().faults.load() == 0, "no audio faults");
+    std::printf("selftest: %d patches, %s\n", proc_->bank.size(), bad ? "FAILED" : "ok");
+    return bad ? 1 : 0;
+  }
+
+  // For screenshots: run a few seconds of the test phrase through the rig so the scope, the
+  // meters and the tuner have something to show.
+  void playDemo(bool singleNote) {
+    const double sr = 48000;
+    const int block = 128;
+    proc_->prepareToPlay(sr, block);
+    gx::Audio in = gx::phrase("mixed", sr, 3.2);
+    if (singleNote) in.l = gx::sine(110.4, 2.0, sr, 0.2f);     // an A string, a touch sharp
+    juce::AudioBuffer<float> buf(2, block);
+    juce::MidiBuffer midi;
+    for (size_t pos = 0; pos + size_t(block) <= in.l.size(); pos += size_t(block)) {
+      buf.copyFrom(0, 0, in.l.data() + pos, block);
+      buf.copyFrom(1, 0, in.l.data() + pos, block);
+      proc_->processBlock(buf, midi);
+    }
+  }
+
+  std::unique_ptr<Processor> proc_;
+  juce::AudioDeviceManager dm_;
+  juce::AudioProcessorPlayer player_;
+  std::unique_ptr<MainWindow> window_;
+  juce::String error_;
+  bool opened_ = false;
+};
+
+}  // namespace gxapp
+
+juce::JUCEApplicationBase* juce_CreateApplication() { return new gxapp::App(); }
+
+#endif

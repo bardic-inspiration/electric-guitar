@@ -1,0 +1,99 @@
+name: build
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dsp:
+    name: DSP core and tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Build
+        run: |
+          cmake --preset dsp
+          cmake --build --preset dsp -j 4
+      - name: Test
+        run: ctest --preset dsp
+      - name: Patches are levelled
+        run: python3 scripts/level.py --check
+      - name: Benchmark
+        run: ./build-dsp/tools/gx bench --seconds 4 --out bench.json
+      - uses: actions/upload-artifact@v4
+        with: { name: bench-linux, path: bench.json }
+
+  linux:
+    name: App and plugin (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxi-dev \
+            libfreetype-dev libfontconfig1-dev libgl-dev xvfb
+      - name: Build
+        run: |
+          cmake --preset default -DGX_BUILD_TESTS=OFF
+          cmake --build --preset default -j 4
+      - name: Start it and take a picture
+        run: |
+          app="build/src/app/ElectricGuitar_artefacts/Release/Standalone/Electric Guitar"
+          xvfb-run -a -s "-screen 0 1600x1200x24" "$app" --selftest
+          xvfb-run -a -s "-screen 0 1600x1200x24" "$app" --screenshot panel.png --patch "Lady Writer"
+          test -s panel.png
+      - name: Validate the plugin
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -q pluginval.zip
+          xvfb-run -a -s "-screen 0 1600x1200x24" ./pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 \
+            "build/src/app/ElectricGuitar_artefacts/Release/VST3/Electric Guitar.vst3"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: electric-guitar-linux
+          path: |
+            panel.png
+            build/src/app/ElectricGuitar_artefacts/Release/Standalone/
+            build/src/app/ElectricGuitar_artefacts/Release/VST3/
+
+  windows:
+    name: App and plugin (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake --preset default
+          cmake --build --preset default --parallel 4
+      # The parity tests drive the web version through Node; that comparison is made on Linux.
+      - name: Test
+        run: ctest --preset default -E parity
+      - name: Benchmark
+        run: build\tools\Release\gx.exe bench --seconds 4 --out bench.json
+      - name: Self-test the app
+        shell: bash
+        run: |
+          "build/src/app/ElectricGuitar_artefacts/Release/Standalone/Electric Guitar.exe" --selftest
+      - name: Validate the plugin
+        shell: bash
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+          unzip -q pluginval.zip
+          ./pluginval.exe --strictness-level 5 --validate-in-process --timeout-ms 300000 \
+            "build/src/app/ElectricGuitar_artefacts/Release/VST3/Electric Guitar.vst3"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: electric-guitar-windows
+          path: |
+            bench.json
+            build/src/app/ElectricGuitar_artefacts/Release/Standalone/
+            build/src/app/ElectricGuitar_artefacts/Release/VST3/

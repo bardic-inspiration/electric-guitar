@@ -17,6 +17,8 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <fstream>
+#include <sstream>
 #include "analysis.h"
 #include "core/math.h"
 #include "engine.h"
@@ -89,9 +91,10 @@ int cmdInfo() {
       if (p.isChoice()) { for (const auto& o : p.opts) std::printf("%s ", o.c_str()); std::printf("\n"); }
       else std::printf("%g .. %g  default %s\n", double(p.min), double(p.max), show(p, p.def).c_str());
     }
-    if (!m.presets.empty()) {
-      std::printf("    presets:");
-      for (const auto& p : m.presets) std::printf(" [%s]", p.name.c_str());
+    for (const auto& pr : m.presets) {
+      std::printf("    [%s]", pr.name.c_str());
+      const std::vector<float> v = m.presetValues(pr);
+      for (size_t k = 0; k < v.size(); k++) std::printf(" %s=%s", m.params[k].key.c_str(), show(m.params[k], v[k], v.data()).c_str());
       std::printf("\n");
     }
   }
@@ -103,13 +106,29 @@ int cmdInfo() {
   return 0;
 }
 
+// The patches a command works on: the built-in bank, or --bank <file> to try out an edited
+// patches file without rebuilding.
+bool loadBank(const Args& a, PatchBank& bank) {
+  std::string err;
+  bool ok;
+  if (a.has("bank")) {
+    std::ifstream f(a.str("bank"), std::ios::binary);
+    if (!f) { std::fprintf(stderr, "cannot read %s\n", a.str("bank").c_str()); return false; }
+    std::stringstream ss; ss << f.rdbuf();
+    ok = bank.addJson(ss.str(), false, &err);
+  } else ok = bank.loadFactory(&err);
+  if (!ok) std::fprintf(stderr, "patches: %s\n", err.c_str());
+  for (int i = 0; i < bank.size(); i++)
+    if (!bank.at(i).warnings.empty()) std::fprintf(stderr, "%s: %s\n", bank.at(i).name.c_str(), bank.at(i).warnings.c_str());
+  return ok;
+}
+
 int cmdRender(const Args& a) {
   Engine e;
   e.setLooperSeconds(1);
   const double sr = a.num("sr", 48000);
   PatchBank bank(e);
-  std::string err;
-  if (!bank.loadFactory(&err)) { std::fprintf(stderr, "factory patches: %s\n", err.c_str()); return 2; }
+  if (!loadBank(a, bank)) return 2;
   if (a.has("patch")) {
     const int i = bank.find(a.str("patch"));
     if (i < 0) { std::fprintf(stderr, "no patch \"%s\"\n", a.str("patch").c_str()); return 2; }
@@ -229,14 +248,13 @@ int cmdLevel(const Args& a) {
   Engine e;
   e.setLooperSeconds(1);
   PatchBank bank(e);
-  std::string err;
-  if (!bank.loadFactory(&err)) { std::fprintf(stderr, "factory patches: %s\n", err.c_str()); return 2; }
+  if (!loadBank(a, bank)) return 2;
   e.prepare(sr);
   e.set("out.vol", 0);
   const std::string kind = a.str("phrase", "mixed");
   const Audio in = phrase(kind, sr, 6);
   const int trim = e.paramIndex("out.trim");
-  std::printf("# name\tscene\tlevel\tlufs\tpeak\tsuggested\n");
+  std::printf("# name\tscene\tlevel\tlufs\tpeak\tsuggested\tcrest\twidth\tbands 63 Hz..8 kHz\n");
   for (int p = 0; p < bank.size(); p++) {
     for (int scene = 0; scene < (bank.at(p).hasB ? 2 : 1); scene++) {
       bank.apply(e, p, scene == 1);
@@ -245,7 +263,9 @@ int cmdLevel(const Args& a) {
       const Audio out = render(e, in, 64, 0);
       const Fingerprint f = fingerprint(out);
       const double want = clamp(double(cur) + target - f.lufs, -18.0, 18.0);
-      std::printf("%s\t%c\t%.1f\t%.1f\t%.1f\t%.1f\n", bank.at(p).name.c_str(), scene ? 'b' : 'a', double(cur), f.lufs, f.peak, std::round(want * 2) / 2);
+      std::printf("%s\t%c\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%.2f\t", bank.at(p).name.c_str(), scene ? 'b' : 'a', double(cur), f.lufs, f.peak, std::round(want * 2) / 2, f.crest, f.width);
+      for (double b : f.bands) std::printf(" %.1f", b);
+      std::printf("\n");
     }
   }
   return 0;

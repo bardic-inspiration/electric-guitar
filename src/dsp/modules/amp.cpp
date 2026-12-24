@@ -134,16 +134,16 @@ class Amp final : public Module {
         return PresetDef{ n, { { "model", model }, { "gain", g }, { "bass", b }, { "mid", mi }, { "treble", t }, { "pres", pr }, { "level", lv } } };
       };
       m.presets = {
-        P("Glass Clean", 0, 0.3f, 0.45f, 0.5f, 0.6f, 0.45f, 0),
-        P("Clean Pushed", 0, 0.7f, 0.4f, 0.6f, 0.55f, 0.4f, 0),
+        P("Glass Clean", 0, 0.3f, 0.62f, 0.5f, 0.55f, 0.45f, 0),
+        P("Clean Pushed", 0, 0.7f, 0.55f, 0.6f, 0.55f, 0.4f, 0),
         P("Tweed Warm", 1, 0.3f, 0.5f, 0.55f, 0.5f, 0.3f, 0),
         P("Tweed Breakup", 1, 0.62f, 0.45f, 0.6f, 0.55f, 0.4f, 0),
-        P("Chime", 2, 0.35f, 0.4f, 0.5f, 0.65f, 0.5f, 0),
-        P("Chime Pushed", 2, 0.65f, 0.4f, 0.55f, 0.6f, 0.5f, 0),
-        P("Plexi Crunch", 3, 0.5f, 0.5f, 0.6f, 0.6f, 0.5f, 0),
-        P("Plexi Roar", 3, 0.82f, 0.5f, 0.65f, 0.55f, 0.55f, 0),
-        P("Modern Rhythm", 4, 0.55f, 0.55f, 0.4f, 0.6f, 0.5f, 0),
-        P("Modern Lead", 4, 0.8f, 0.5f, 0.6f, 0.55f, 0.45f, 0),
+        P("Chime", 2, 0.35f, 0.5f, 0.5f, 0.65f, 0.5f, 0),
+        P("Chime Pushed", 2, 0.65f, 0.5f, 0.55f, 0.6f, 0.5f, 0),
+        P("Plexi Crunch", 3, 0.5f, 0.58f, 0.6f, 0.6f, 0.5f, 0),
+        P("Plexi Roar", 3, 0.82f, 0.58f, 0.65f, 0.55f, 0.55f, 0),
+        P("Modern Rhythm", 4, 0.55f, 0.68f, 0.4f, 0.6f, 0.5f, 0),
+        P("Modern Lead", 4, 0.8f, 0.62f, 0.6f, 0.55f, 0.45f, 0),
         P("Jazz Clean", 5, 0.4f, 0.5f, 0.5f, 0.5f, 0.3f, 0),
       };
       return m;

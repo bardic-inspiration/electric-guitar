@@ -1,4 +1,4 @@
-# GX-01 · browser guitar processor
+# Electric Guitar
 
 Guitar in → effects → speakers, in Chrome or Edge. No build step, no dependencies.
 

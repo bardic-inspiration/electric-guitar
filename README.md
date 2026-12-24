@@ -104,7 +104,7 @@ Verified here, on Linux:
 
 Not verified:
 
-- **Nobody has listened to it.** The tones were voiced by measurement (frequency responses, harmonic content, loudness, decay times) against descriptions of the songs, not by ear and not against the recordings. Expect to adjust to taste; the patches are a starting point for each song, not a capture of it. [docs/reference-audio.md](docs/reference-audio.md) covers a way to measure the recordings themselves; no patch has been checked with it yet.
+- **Nobody has listened to it.** The tones were voiced by measurement (frequency responses, harmonic content, loudness, decay times) against descriptions of the songs, not by ear. The 43 song patches were then measured against 30-second clips of the recordings, each playing a transcription of the guitar part, and 22 had their tone controls moved towards the record; [docs/reference-audio.md](docs/reference-audio.md) has the method, the numbers and what it cannot tell. Expect to adjust to taste; the patches are a starting point for each song, not a capture of it.
 - **Windows on real hardware.** It was written on Linux. CI builds it with MSVC on Windows and runs the tests, the benchmark, the app's `--selftest` and pluginval there, but nobody has run it with an audio interface: ASIO, the Scarlett auto-pick and the 12 ms target are untested.
 - Web parity for Drive, EQ, Cab, Delay and Reverb is by formula rather than by test, because the web version uses the browser's own nodes there. Amp, Pitch, Looper, shimmer and the extra drive modes are new and have no web counterpart. The reverb is algorithmic (a feedback delay network), not the convolution the plan suggested; the cabinets are filter models, not impulse responses.
 - No installer.
@@ -122,7 +122,9 @@ scripts/check.sh
 | `cmake --preset dsp` | DSP core, tests and the `gx` tool only; no JUCE, builds in under a minute |
 | `cmake --preset default` | Everything, including the app and the plugin |
 | `gx info` | Modules, parameters, presets, patches |
-| `gx render --patch "Reptilia" --in di.wav --out out.wav` | Run a recording (or a built-in test phrase) through a patch |
+| `gx render --patch "Reptilia" --in di.wav --out out.wav` | Run a recording (or a built-in test phrase, or with `--notes` a transcribed part) through a patch |
+| `gx show --patch "Reptilia"` | Every value a patch sets, presets resolved |
+| `scripts/reference/reference.py` | Measure the song patches against the recordings (see [docs/reference-audio.md](docs/reference-audio.md)) |
 | `gx bench` | Cost per patch and per module |
 | `gx level` | Loudness of every patch; `scripts/level.py` writes the trims back into `patches/factory.json` |
 | `gx_tests patches.golden --update` | Accept the current sound as the new reference after a deliberate change |

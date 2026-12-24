@@ -8,6 +8,7 @@ namespace {
 constexpr int kPad = 14, kTop = 54, kLcdH = 152, kGap = 8, kFoot = 24;
 int gEditors = 0;     // message thread only
 const char* kHints = "SPACE loop   ENTER stop   T tuner   M mute   TAB scene   \xe2\x86\x90 \xe2\x86\x92 patch   1-9 pick   P patches   K click   . tap   D diag";
+const char* kHostHints = "T tuner   M mute   TAB scene   \xe2\x86\x90 \xe2\x86\x92 patch   1-9 pick   P patches   K click   . tap   D diag";
 }
 
 // Everything is laid out on this fixed-size component; the editor scales it.
@@ -23,7 +24,7 @@ class Editor::Content : public juce::Component {
     drawText(g, "Electric Guitar", top.withTrimmedLeft(19), juce::Justification::centredLeft, p.ink, sans(15.5f, true));
     drawLabel(g, "GX-01", top.withTrimmedLeft(140), juce::Justification::centredLeft, p.ink2, 9.0f, 0.16f);
     auto foot = getLocalBounds().removeFromBottom(kFoot).reduced(kPad + 4, 0).toFloat().translated(0, -3);
-    drawLabel(g, juce::String::fromUTF8(kHints), foot, juce::Justification::centredLeft, p.ink2.withAlpha(0.85f), 8.0f, 0.06f);
+    drawLabel(g, juce::String::fromUTF8(ed_.proc_.host ? kHints : kHostHints), foot, juce::Justification::centredLeft, p.ink2.withAlpha(0.85f), 8.0f, 0.06f);
     drawLabel(g, ed_.status_, foot, juce::Justification::centredRight, p.ink2, 8.0f, 0.06f);
   }
  private:
@@ -244,9 +245,13 @@ bool Editor::keyPressed(const juce::KeyPress& k) {
     if (c == 'S') { savePatch(); return true; }
     return false;
   }
-  if (c == juce::KeyPress::spaceKey) { looper(1); return true; }
-  if (c == juce::KeyPress::returnKey) { if (browser_.isVisible()) showBrowser(false); else looper(2); return true; }
-  if (c == juce::KeyPress::backspaceKey || c == juce::KeyPress::deleteKey) { looper(3); return true; }
+  if (c == juce::KeyPress::returnKey && browser_.isVisible()) { showBrowser(false); return true; }
+  // Inside a host these keys belong to the host's transport; the looper has its buttons there.
+  if (proc_.host) {
+    if (c == juce::KeyPress::spaceKey) { looper(1); return true; }
+    if (c == juce::KeyPress::returnKey) { looper(2); return true; }
+    if (c == juce::KeyPress::backspaceKey || c == juce::KeyPress::deleteKey) { looper(3); return true; }
+  }
   if (c == juce::KeyPress::tabKey) { proc_.setScene(!proc_.sceneB()); return true; }
   if (c == juce::KeyPress::leftKey || c == juce::KeyPress::upKey) { proc_.stepPatch(-1); return true; }
   if (c == juce::KeyPress::rightKey || c == juce::KeyPress::downKey) { proc_.stepPatch(1); return true; }

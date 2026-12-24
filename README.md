@@ -71,7 +71,7 @@ All patches are levelled to the same loudness, so switching never jumps in volum
 
 | Key | |
 |---|---|
-| `Space` / `Enter` / `Backspace` | Looper: record → play → overdub / stop / clear |
+| `Space` / `Enter` / `Backspace` | Looper: record → play → overdub / stop / clear (standalone app only; a host keeps these keys) |
 | `Tab` or `B` | Scene A / B |
 | `←` `→` | Previous / next patch |
 | `1`–`9`, `0` | Patch 1–10 of the current bank (for USB footswitches that send number keys) |

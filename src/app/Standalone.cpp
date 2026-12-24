@@ -89,6 +89,7 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
     if (shot.isEmpty() && !selfTest) openDevice();
     window_ = std::make_unique<MainWindow>(*proc_);
     window_->setVisible(true);
+    if (auto* e = window_->editor()) e->grabKeyboardFocus();
 
     if (selfTest) {
       juce::Timer::callAfterDelay(300, [this] { setApplicationReturnValue(runSelfTest()); quit(); });

@@ -6,7 +6,7 @@ The port is written. `README.md` describes what exists and how to build it; this
 
 | Milestone | State |
 |---|---|
-| 1. Skeleton: CMake, standalone with ASIO, VST3 | Done. JUCE 9.0.7 via FetchContent; JUCE 9 ships the ASIO SDK, so nothing is downloaded separately. **Raw latency on the Scarlett has not been measured**: it was written on a machine without Windows or an interface. |
+| 1. Skeleton: CMake, standalone with ASIO, VST3 | Done. JUCE 9.0.7 via FetchContent; JUCE 9 ships the ASIO SDK, so nothing is downloaded separately. **Raw latency on the Scarlett has not been measured**: it was written on Linux without an interface; Windows is covered by CI only (build, tests, app self-test). |
 | 2. Tests, metrics, logging | Done: 56 tests in five groups, loopback probe, CPU and per-module accounting, lock-free session log with rotation, `gx bench`. |
 | 3. Core modules | Done: IN, OUT, limiter, noise, comp, EQ, filter. Gate, compressor, limiter and filter match the web worklets sample for sample (tested under Node). |
 | 4. Drive and cab | Done. Drive keeps the web modes and adds Rat, gated and octave fuzz. Cab is a filter model with eight voicings, not convolution. |

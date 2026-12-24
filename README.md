@@ -105,7 +105,7 @@ Verified here, on Linux:
 Not verified:
 
 - **Nobody has listened to it.** The tones were voiced by measurement (frequency responses, harmonic content, loudness, decay times) against descriptions of the songs, not by ear and not against the recordings. Expect to adjust to taste; the patches are a starting point for each song, not a capture of it.
-- **Windows.** It could not be built or run where it was written. The code is portable C++20 and the CI workflow builds and tests it with MSVC, but ASIO, the Scarlett auto-pick and the 12 ms target are untested on real hardware.
+- **Windows on real hardware.** It was written on Linux. CI builds it with MSVC on Windows and runs the tests, the benchmark, the app's `--selftest` and pluginval there, but nobody has run it with an audio interface: ASIO, the Scarlett auto-pick and the 12 ms target are untested.
 - Web parity for Drive, EQ, Cab, Delay and Reverb is by formula rather than by test, because the web version uses the browser's own nodes there. Amp, Pitch, Looper, shimmer and the extra drive modes are new and have no web counterpart. The reverb is algorithmic (a feedback delay network), not the convolution the plan suggested; the cabinets are filter models, not impulse responses.
 - No installer.
 

@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -58,6 +58,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1200x24" ./pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 \
             "build/src/app/ElectricGuitar_artefacts/Release/VST3/Electric Guitar.vst3"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: electric-guitar-linux
           path: |
@@ -87,10 +88,11 @@ jobs:
         shell: bash
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
-          unzip -q pluginval.zip
+          7z x -y pluginval.zip > /dev/null
           ./pluginval.exe --strictness-level 5 --validate-in-process --timeout-ms 300000 \
             "build/src/app/ElectricGuitar_artefacts/Release/VST3/Electric Guitar.vst3"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: electric-guitar-windows
           path: |

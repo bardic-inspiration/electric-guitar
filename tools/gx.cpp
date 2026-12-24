@@ -2,8 +2,11 @@
 // loudness, and regenerates the calibration data the build embeds.
 //
 //   gx info                               modules, parameters, presets, patches
-//   gx render  [--patch NAME] [--scene b] [--in FILE.wav | --phrase KIND] [--out FILE.wav]
+//   gx render  [--patch NAME] [--scene b] [--in FILE.wav | --notes FILE.txt | --phrase KIND] [--out FILE.wav]
 //              [--set module.key=value ...] [--sr 48000] [--block 64] [--tail 2] [--seconds 6]
+//              --notes plays a transcription on the built-in string model: one note per line,
+//              "start seconds  length seconds  MIDI note  velocity 0..1" (see docs/reference-audio.md)
+//   gx show    --patch NAME [--scene b]    every value a patch sets, presets resolved, as module.key=value
 //   gx bench   [--sr 48000] [--block 64] [--seconds 10] [--out FILE.json]
 //   gx level   [--target LUFS]            loudness of every patch against the target
 //   gx calibrate-amp [--out FILE.inc]     loudness compensation table for the amp's gain knob
@@ -68,8 +71,42 @@ bool applySet(Engine& e, const std::string& s) {
   return true;
 }
 
+// A transcribed part played on the string model: what the reference phrases are made of, but with
+// the notes of a real recording, so a patch can be measured playing the same part as the record.
+Audio fromNotes(const std::string& path, double sr) {
+  std::ifstream f(path);
+  if (!f) { std::fprintf(stderr, "cannot read %s\n", path.c_str()); std::exit(2); }
+  struct Note { double at, len; int midi; float vel; };
+  std::vector<Note> notes;
+  double end = 0;
+  for (std::string line; std::getline(f, line);) {
+    Note n{};
+    if (line.empty() || line[0] == '#' || std::sscanf(line.c_str(), "%lf %lf %d %f", &n.at, &n.len, &n.midi, &n.vel) != 4) continue;
+    if (n.at < 0 || n.len <= 0 || n.midi < 28 || n.midi > 96) continue;
+    notes.push_back(n);
+    end = std::max(end, n.at + n.len);
+  }
+  Audio a;
+  a.sr = sr;
+  a.l.assign(size_t((end + 0.05) * sr), 0.0f);
+  const int fade = int(0.012 * sr);                       // a finger coming down on the string, not a cut
+  unsigned seed = 1;
+  for (const Note& n : notes) {
+    std::vector<float> s = pluck(440.0 * std::pow(2.0, (n.midi - 69) / 12.0), n.len + 0.012, sr, clamp(n.vel, 0.2f, 1.0f), 0.6f, 0, seed++);
+    const int k = int(s.size());
+    for (int i = 0; i < fade && i < k; i++) s[size_t(k - 1 - i)] *= float(i) / float(fade);
+    const size_t o = size_t(n.at * sr);
+    for (size_t i = 0; i < s.size() && o + i < a.l.size(); i++) a.l[o + i] += s[i];
+  }
+  float pk = 1e-9f;
+  for (float v : a.l) pk = std::max(pk, std::abs(v));
+  for (float& v : a.l) v *= 0.25f / pk;                   // the level of the reference phrases
+  return a;
+}
+
 Audio input(const Args& a, double sr) {
   Audio in;
+  if (a.has("notes")) return fromNotes(a.str("notes"), sr);
   if (a.has("in")) {
     std::string err;
     if (!readWav(a.str("in"), in, &err)) { std::fprintf(stderr, "%s: %s\n", a.str("in").c_str(), err.c_str()); std::exit(2); }
@@ -121,6 +158,24 @@ bool loadBank(const Args& a, PatchBank& bank) {
   for (int i = 0; i < bank.size(); i++)
     if (!bank.at(i).warnings.empty()) std::fprintf(stderr, "%s: %s\n", bank.at(i).name.c_str(), bank.at(i).warnings.c_str());
   return ok;
+}
+
+// What a patch comes to once its presets are resolved: the form --set takes, one value per line.
+int cmdShow(const Args& a) {
+  Engine e;
+  PatchBank bank(e);
+  if (!loadBank(a, bank)) return 2;
+  const int i = bank.find(a.str("patch"));
+  if (i < 0) { std::fprintf(stderr, "no patch \"%s\"\n", a.str("patch").c_str()); return 2; }
+  bank.apply(e, i, a.str("scene") == "b");
+  for (int k : bank.controlled()) {
+    const Engine::ParamRef& r = e.param(k);
+    const Engine::Slot& sl = e.slot(r.slot);
+    const bool on = sl.on < 0 || e.get(sl.on) > 0.5f;
+    if (r.index >= 0 && !on) continue;                    // a module that is off: its values do not matter
+    std::printf("%s=%g\n", r.id.c_str(), double(e.get(k)));
+  }
+  return 0;
 }
 
 int cmdRender(const Args& a) {
@@ -325,10 +380,11 @@ int main(int argc, char** argv) {
   const Args a = parse(argc, argv);
   if (a.cmd == "info") return cmdInfo();
   if (a.cmd == "render") return cmdRender(a);
+  if (a.cmd == "show") return cmdShow(a);
   if (a.cmd == "bench") return cmdBench(a);
   if (a.cmd == "level") return cmdLevel(a);
   if (a.cmd == "calibrate-amp") return cmdCalibrateAmp(a);
   if (a.cmd == "latency") return cmdLatency();
-  std::fprintf(stderr, "usage: gx info | render | bench | level | calibrate-amp | latency   (see tools/gx.cpp)\n");
+  std::fprintf(stderr, "usage: gx info | render | show | bench | level | calibrate-amp | latency   (see tools/gx.cpp)\n");
   return 1;
 }

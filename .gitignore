@@ -1,0 +1,7 @@
+# native build output
+/build/
+/build-*/
+/out/
+CMakeUserPresets.json
+*.user
+.vs/

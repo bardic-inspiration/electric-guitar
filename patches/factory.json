@@ -1,0 +1,4 @@
+{ "version": 1, "patches": [
+  { "name": "Clean", "bank": "Classic", "fx": { "comp": "Gentle", "cab": "Combo 1x12", "reverb": "Studio" } },
+  { "name": "Dry", "bank": "Classic", "fx": {} }
+] }

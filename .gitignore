@@ -5,3 +5,6 @@
 CMakeUserPresets.json
 *.user
 .vs/
+
+# reference clips, stems and measurements (scripts/reference): copyrighted recordings, never committed
+/ref/

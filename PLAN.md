@@ -1,4 +1,4 @@
-# GX-01 · plan: port to JUCE (C++)
+# Electric Guitar · plan: port to JUCE (C++)
 
 ## The problem
 

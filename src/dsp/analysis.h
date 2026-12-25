@@ -22,6 +22,7 @@ std::vector<float> pluck(double hz, double seconds, double sr, float vel = 0.8f,
 //   "mixed"  chords, single notes and a low riff: the reference for levelling patches
 //   "chords" open chord strums   "lead" single notes up the neck   "riff" palm-muted low strings
 //   "arp"    picked arpeggio     "soft" quiet fingerpicking, about 12 dB down
+//   "song"   G D Em C, strummed round and round
 Audio phrase(const std::string& kind, double sr, double seconds = 6.0);
 std::vector<float> sine(double hz, double seconds, double sr, float amp);
 std::vector<float> whiteNoise(double seconds, double sr, float amp, unsigned seed = 7);

@@ -110,6 +110,7 @@ Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p),
   mute_.setAlert(true);
   rec_.onClick = [this] { toggleRecording(); };
   takesBtn_.onClick = [this] { showTakes(!takes_.isVisible()); };
+  listen_.onUseKey = [this](int tonic, bool minor) { band_.useKey(tonic, minor); };
   bandBtn_.onClick = [this] { showBand(!band_.isVisible()); };
   listenBtn_.onClick = [this] { showListen(!listen_.isVisible()); };
   tuner_.onClick = [this] { proc_.setTuner(!proc_.tuner()); };
@@ -240,6 +241,7 @@ void Editor::timerCallback() {
     bandBtn_.setLit(band_.isVisible());
     bandBtn_.setDot(band_.playing() ? 2 : 0);
     listenBtn_.setLit(listen_.isVisible());
+    listenBtn_.setDot(listen_.on() ? 2 : 0);
     diagBtn_.setLit(diag_.isVisible());
     patch_.setLit(browser_.isVisible());
     juce::String status;

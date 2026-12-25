@@ -138,7 +138,20 @@ Audio phrase(const std::string& kind, double sr, double seconds) {
     for (double t = t0; t < t1 - 0.05; t += 0.1667, i++) add(x, pluck(note(pat[i % 16]), std::min(1.2, t1 - t), sr, vel, 0.5f, 0, unsigned(511 + i)), t, sr);
   };
 
+  auto song = [&] {
+    const std::vector<int> Em = { 40, 47, 52, 55, 59, 64 }, C = { 48, 52, 55, 60, 64 };
+    const std::vector<int>* seq[4] = { &G, &D, &Em, &C };
+    const double bar = 2.4, hits[] = { 0, 0.25, 0.375, 0.625, 0.75, 0.875 };
+    int i = 0;
+    for (double t = 0.05; t < seconds - 0.05; t += bar, i++)
+      for (int h = 0; h < 6; h++) {
+        const double at = t + hits[h] * bar, len = (h < 5 ? hits[h + 1] - hits[h] : 0.125) * bar;
+        if (at < seconds - 0.05) strum(x, *seq[i % 4], at, std::min(len + 0.01, seconds - at), sr, h == 0 ? 0.9f : 0.6f, 0.45f, h % 3 == 2, unsigned(601 + i * 6 + h));
+      }
+  };
+
   if (kind == "chords") chords(0.05, seconds);
+  else if (kind == "song") song();
   else if (kind == "lead") lead(0.05, seconds);
   else if (kind == "riff") riff(0.05, seconds);
   else if (kind == "arp") arp(0.05, seconds, 0.7f);

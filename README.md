@@ -82,6 +82,7 @@ All patches are levelled to the same loudness, so switching never jumps in volum
 | `M` | Mute |
 | `K` / `.` | Metronome start-stop / tap tempo |
 | `G` / `Shift+G` | Band page / play and stop the band |
+| `L` | Listen page |
 | `D` | Diagnostics |
 | `Ctrl+S` | Save patch |
 
@@ -90,6 +91,8 @@ All patches are levelled to the same loudness, so switching never jumps in volum
 ## The band
 
 **BAND** (`G`, or the `BD` tag) opens a drummer and a bass player to practise with. `Shift+G` starts and stops them from anywhere.
+
+![The band](docs/img/band.png)
 
 - **Styles** load a beat, a bassline, chords and a tempo in one click. Hover for what each leans on.
 - **Beats** (24) and **basslines** (24) can be mixed freely; both lists run from gentle to punchy. The bass always follows the drummer's swing, so any two fit. The small figure is the tempo a beat was written for.
@@ -111,6 +114,22 @@ A radio console at midnight: brushed steel, black keys and knobs, and one lit wi
 ![The patch browser](docs/img/patches.png)
 
 ![By day](docs/img/panel.png)
+
+## Listening
+
+**LISTEN** (or `L`) names the notes and chords you play and works out the key. It is off until you press **Start listening**, and the switch is remembered. It hears the clean guitar, so no patch confuses it.
+
+![Listen](docs/img/listen.png)
+
+- **Now:** the note or chord, large, with its place in the key (`vi`) and its notes. Dimmed: it has stopped sounding.
+- **Key:** nothing until enough has been played, about ten seconds of chords. Then the likeliest key, how sure that is, and the runner-up. What you played fades from its memory over about 40 seconds of playing; pauses cost nothing.
+- **Circle of fifths:** chords light up as you play them and fade; the beads on the rim are single notes. The frame holds the six chords of the key, the bold one is home.
+- **The row of chords:** a progression that repeats, as numerals, with the times round. Lit is where you are, outlined what comes next. Until something repeats it shows the chords of the key.
+- **The strip** is the last half minute; **the neck** shows the key's scale, home filled, what sounds lit.
+
+**WINDOW** puts it in a window of its own beside the panel, where the panel's keys still work. **CLEAR** makes it forget. **SET BAND**, once the key is known, puts the band in it.
+
+It names a note about 0.1 s after you pick it and a chord about 0.2 s after you strum it. On sampled electric guitars it had single notes right 98–100 % of the time and chords 91–94 %, with 1.5–2.5 % wrong; the key was right for 68 of 72 progressions. No one has tried it with a guitar in hand. [docs/listening.md](docs/listening.md) has the method, the numbers and where it fails. `gx listen --in "... dry.wav"` does the same for a recorded take.
 
 ## Recording yourself
 
@@ -138,7 +157,7 @@ Processing cost where it was built (one core of a 2.1 GHz Xeon, 64-sample blocks
 
 Verified here, on Linux:
 
-- 62 tests pass: the building blocks, each module, recording (a dry take replayed through its patch gives the recorded sound), engine invariants (limiter ceiling, identical output at any buffer size, click-free bypass, random knob-twisting, recovery from garbage input), every patch for safety and loudness, golden fingerprints of every patch, and sample-level parity with the web version's worklets (gate, compressor, limiter, envelope filter, modulation) run under Node.
+- 95 tests pass: the building blocks, each module, the band (timing, tuning, levels), note, chord and key detection, recording (a dry take replayed through its patch gives the recorded sound), engine invariants (limiter ceiling, identical output at any buffer size, click-free bypass, random knob-twisting, recovery from garbage input), every patch for safety and loudness, golden fingerprints of every patch, and sample-level parity with the web version's worklets (gate, compressor, limiter, envelope filter, modulation) run under Node.
 - The standalone app starts, draws every page in both themes, and passes its own `--selftest` (every patch and scene through the audio path, every shortcut, save / reload / delete of a user patch, state round trip).
 - The VST3 passes [pluginval](https://github.com/Tracktion/pluginval) at strictness 10.
 

@@ -3,7 +3,8 @@
 // the device you chose.
 //
 //   "Electric Guitar" [--patch <name>] [--dark | --light] [--list-devices]
-//                     [--screenshot <file.png> [--view browser|takes|diag|tuner|band|listen] [--scene b] [--scale 2]]
+//                     [--screenshot <file.png> [--view browser|takes|diag|tuner|band|listen|listen-window] [--scene b] [--scale 2]
+//                                              [--phrase song|chords|lead|riff|arp|mixed]]
 //                     [--selftest]     drive every patch, key and page without a sound card; exit 0 if all is well
 #include <juce_core/system/juce_TargetPlatform.h>
 
@@ -137,14 +138,16 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
         if (view == "diag") e->showDiagnostics(true);
         if (view == "takes") e->showTakes(true);
         if (view == "band") e->showBand(true);
-        if (view == "listen") e->showListen(true);
+        if (view.startsWith("listen")) { e->showListen(true); e->listenPage().setOn(true, false); }
+        if (view == "listen-window") e->listenPage().popOut(true);
         if (view == "tuner") proc_->setTuner(true);
       }
-      playDemo(view == "tuner", view == "band");
+      playDemo(option("--phrase").isNotEmpty() ? U(option("--phrase")) : view == "tuner" ? "tuner" : view.startsWith("listen") ? "song" : "mixed", view == "band");
       const float scale = option("--scale").isNotEmpty() ? juce::jlimit(0.5f, 5.0f, option("--scale").getFloatValue()) : 2.0f;
       juce::Timer::callAfterDelay(900, [this, shot, scale] {
         if (auto* e = window_ ? window_->editor() : nullptr) {
-          const juce::Image img = e->createComponentSnapshot(e->getLocalBounds(), true, scale);
+          juce::Component* what = e->listenPage().poppedOut() ? e->listenPage().windowView() : e;
+          const juce::Image img = what->createComponentSnapshot(what->getLocalBounds(), true, scale);
           juce::File out = juce::File::getCurrentWorkingDirectory().getChildFile(shot);
           out.deleteFile();
           juce::FileOutputStream os(out);
@@ -328,6 +331,40 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
     proc_->setTuner(true);  run(40); check(paint(), "paint tuner");
     proc_->setTuner(false);
 
+    // listening: names what is played, in the panel and in its own window, and costs nothing when off
+    {
+      auto& page = e->listenPage();
+      auto& tap = proc_->engine.listenTap();
+      const bool was = page.on();
+      page.setOn(false, false);
+      run(50);
+      check(!tap.listening() && tap.waiting() == 0, "nothing is listened to when off");
+      page.setOn(true, false);
+      juce::Thread::sleep(50);                                 // its thread starts with an empty ring
+      playDemo("song");
+      for (int k = 0; k < 200 && tap.waiting() > 0; k++) juce::Thread::sleep(5);
+      juce::Thread::sleep(50);
+      page.refresh();
+      check(page.heard().key == gx::Key{ 7, false }, "the key is heard");
+      check(page.heard().loop.size() == 4 && page.heard().loops == 3, "the progression is heard");
+      e->showListen(true);
+      check(paint(), "paint listen");
+      page.popOut(true);
+      auto* view = page.windowView();
+      check(view != nullptr && !page.isVisible() && view->createComponentSnapshot(view->getLocalBounds()).isValid(), "listen in a window");
+      if (view != nullptr) check(view->getTopLevelComponent()->keyPressed(juce::KeyPress('l', 0, 'l')) && page.isVisible(), "the panel's keys work in the window");
+      e->showListen(false);
+      const float key = proc_->value("band.key"), scale = proc_->value("band.scale");
+      page.onUseKey(5, false);
+      check(proc_->value("band.key") == 5 && proc_->value("band.scale") == 0, "the key found sets the band");
+      proc_->setValue("band.key", key);
+      proc_->setValue("band.scale", scale);
+      page.popOut(false);
+      check(page.windowView() == nullptr, "the window closes");
+      page.setOn(was, false);
+      proc_->prepareToPlay(sr, block);
+    }
+
     // a take: record a riff, list it, play it back into a silent input, note, delete
     {
       auto& takes = proc_->takes;
@@ -422,19 +459,22 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
 
   // For screenshots: run a few seconds of the test phrase through the rig so the scope, the
   // meters and the tuner have something to show.
-  void playDemo(bool singleNote, bool withBand) {
+  void playDemo(const std::string& what, bool withBand = false) {
     const double sr = 48000;
     const int block = 128;
     proc_->prepareToPlay(sr, block);
     if (withBand) proc_->engine.command("band", 2);
-    gx::Audio in = gx::phrase("mixed", sr, 3.2);
-    if (singleNote) in.l = gx::sine(110.4, 2.0, sr, 0.2f);     // an A string, a touch sharp
+    const bool heard = proc_->engine.listenTap().listening();
+    gx::Audio in = gx::phrase(what, sr, heard ? 26.4 : 3.2);
+    if (what == "tuner") in.l = gx::sine(110.4, 2.0, sr, 0.2f);     // an A string, a touch sharp
     juce::AudioBuffer<float> buf(2, block);
     juce::MidiBuffer midi;
     for (size_t pos = 0; pos + size_t(block) <= in.l.size(); pos += size_t(block)) {
       buf.copyFrom(0, 0, in.l.data() + pos, block);
       buf.copyFrom(1, 0, in.l.data() + pos, block);
       proc_->processBlock(buf, midi);
+      // much faster than life: let the listener keep up
+      for (int k = 0; heard && proc_->engine.listenTap().waiting() > 16384 && k < 500; k++) juce::Thread::sleep(1);
     }
   }
 

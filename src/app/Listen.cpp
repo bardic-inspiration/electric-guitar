@@ -289,7 +289,7 @@ void ListenView::paintPast(juce::Graphics& g, juce::Rectangle<float> r) {
   if (l_.recent.empty()) return;
   g.saveState();
   g.reduceClipRegion(r.expanded(1, 0).getSmallestIntegerContainer());
-  const double end = l_.recent.back().at + l_.recent.back().length, perPx = 1.0 / juce::jlimit(24.0, 60.0, double(r.getWidth()) / 22.0);
+  const double end = l_.recent.back().at + l_.recent.back().length, perPx = 1.0 / juce::jlimit(18.0, 60.0, double(r.getWidth()) / 30.0);
   const unsigned scale = l_.key.scale();
   for (const auto& e : l_.recent) {
     const float x1 = r.getRight() - float((end - e.at - e.length) / perPx), x0 = juce::jmax(r.getX() - 4, r.getRight() - float((end - e.at) / perPx));

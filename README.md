@@ -97,6 +97,22 @@ A radio console at midnight: brushed steel, black keys and knobs, and one lit wi
 
 ![By day](docs/img/panel.png)
 
+## Listening
+
+**LISTEN** (or `L`) names the notes and chords you play and works out the key. It is off until you press **Start listening**, and the switch is remembered. It hears the clean guitar, so no patch confuses it.
+
+![Listen](docs/img/listen.png)
+
+- **Now:** the note or chord, large, with its place in the key (`vi`) and its notes. Dimmed: it has stopped sounding.
+- **Key:** nothing until enough has been played, about ten seconds of chords. Then the likeliest key, how sure that is, and the runner-up. What you played fades from its memory over about 40 seconds of playing; pauses cost nothing.
+- **Circle of fifths:** chords light up as you play them and fade; the beads on the rim are single notes. The frame holds the six chords of the key, the bold one is home.
+- **The row of chords:** a progression that repeats, as numerals, with the times round. Lit is where you are, outlined what comes next. Until something repeats it shows the chords of the key.
+- **The strip** is the last half minute; **the neck** shows the key's scale, home filled, what sounds lit.
+
+**WINDOW** puts it in a window of its own beside the panel, where the panel's keys still work. **CLEAR** makes it forget.
+
+It names a note about 0.1 s after you pick it and a chord about 0.2 s after you strum it. On sampled electric guitars it had single notes right 98–100 % of the time and chords 91–94 %, with 1.5–2.5 % wrong; the key was right for 68 of 72 progressions. No one has tried it with a guitar in hand. [docs/listening.md](docs/listening.md) has the method, the numbers and where it fails. `gx listen --in "... dry.wav"` does the same for a recorded take.
+
 ## Recording yourself
 
 **REC** (or `R`) starts and stops a take. **TAKES** lists them: click one to loop your dry guitar through the current patch, so you can change patches and turn knobs while it plays; click the note to say which guitar and pickup it was. Each take is three files in `Music/Electric Guitar`:

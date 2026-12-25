@@ -1,4 +1,4 @@
-// Pages that slide over the module grid: the patch browser and diagnostics.
+// Pages that slide over the module grid: the patch browser, recorded takes and diagnostics.
 #pragma once
 #include <functional>
 #include "Widgets.h"
@@ -29,6 +29,34 @@ class PatchBrowser : public juce::Component {
   std::vector<juce::Rectangle<int>> bankBox_, tile_;
   juce::Rectangle<int> tiles_;
   int hover_ = -1, scroll_ = 0, contentH_ = 0;
+};
+
+class TakesPage : public juce::Component, private juce::ChangeListener {
+ public:
+  explicit TakesPage(Processor& p);
+  ~TakesPage() override { proc_.takes.changed.removeChangeListener(this); }
+  void refresh();                               // editor timer
+  void paint(juce::Graphics&) override;
+  void resized() override;
+  void visibilityChanged() override { if (isVisible()) proc_.takes.rescan(); }
+  void mouseDown(const juce::MouseEvent&) override;
+  void mouseMove(const juce::MouseEvent&) override;
+  void mouseExit(const juce::MouseEvent&) override { hover_ = -1; repaint(); }
+  void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+ private:
+  struct Cells { juce::Rectangle<int> play, when, patch, length, level, note, del; };
+  void changeListenerCallback(juce::ChangeBroadcaster*) override { scroll(0); repaint(); }
+  juce::Rectangle<int> row(int index) const;
+  static Cells cells(juce::Rectangle<int> row);
+  int rowAt(juce::Point<int>) const;
+  void scroll(int delta);
+  void editNote(int index);
+  void confirmDelete(int index);
+  Processor& proc_;
+  Btn record_{ "Record" }, folder_{ "Open folder" };
+  juce::Rectangle<int> rows_;
+  int hover_ = -1, scroll_ = 0;
 };
 
 class Diagnostics : public juce::Component {

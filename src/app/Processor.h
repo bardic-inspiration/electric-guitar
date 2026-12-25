@@ -8,6 +8,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "engine.h"
 #include "patches.h"
+#include "Takes.h"
 
 namespace gxapp {
 
@@ -95,6 +96,7 @@ class Processor : public juce::AudioProcessor, private juce::Timer {
   static juce::File dataDir();                         // settings, user patches, logs
   juce::PropertiesFile& settings();                    // window size, theme, and the standalone app's device
   juce::String report() const;                         // the diagnostics page as text
+  Takes takes{ *this };                                // recording and playing back
 
  private:
   void timerCallback() override;
@@ -110,7 +112,7 @@ class Processor : public juce::AudioProcessor, private juce::Timer {
   bool sceneB_ = false, dirty_ = false, tuner_ = false, wasMuted_ = false;
   juce::AudioBuffer<float> scratch_;
   double rate_ = 48000;
-  int block_ = 0, looper_ = -1;
+  int block_ = 0, looper_ = -1, trim_ = -1;
   std::atomic<int> midiProgram_{ -1 }, midiScene_{ -1 };
   uint32_t seenOverruns_ = 0, seenFaults_ = 0;
   int seenLatency_ = -1;

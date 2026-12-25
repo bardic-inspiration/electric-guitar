@@ -122,6 +122,7 @@ int Engine::paramIndex(std::string_view id) const {
 }
 
 void Engine::prepare(double sampleRate) {
+  recorder_.stop();
   shared_.sr = sampleRate;
   shared_.ctrl = sampleRate <= 50000 ? 32 : sampleRate <= 100000 ? 64 : 128;
   shared_.tickRate = sampleRate / shared_.ctrl;
@@ -177,6 +178,8 @@ void Engine::process(const float* const* in, int numIn, float* const* out, int n
   drainCommands();
 
   const bool mute = mute_.load(std::memory_order_relaxed);
+  recording_ = recorder_.active();
+  const int inCh = int(pv_[size_t(slots_[0].p0) + 1] + 0.5f);
   float pkL = 0, pkR = 0, minG = 1;
   bool fault = false;
   int pos = 0;
@@ -202,12 +205,14 @@ void Engine::process(const float* const* in, int numIn, float* const* out, int n
 
     if (probe_.running()) {
       // the probe listens to the selected input channel and owns the outputs
-      const int ch = int(pv_[size_t(slots_[0].p0) + 1] + 0.5f);
-      if (ch == 2) for (int i = 0; i < k; i++) wl_[i] = 0.5f * (wl_[i] + wr_[i]);
-      probe_.process(ch == 1 ? wr_ : wl_, dl_, dr_, k);
+      if (inCh == 2) for (int i = 0; i < k; i++) wl_[i] = 0.5f * (wl_[i] + wr_[i]);
+      probe_.process(inCh == 1 ? wr_ : wl_, dl_, dr_, k);
       std::memcpy(wl_, dl_, sizeof(float) * size_t(k));
       std::memcpy(wr_, dr_, sizeof(float) * size_t(k));
     } else {
+      float inPk = 0;
+      if (recording_)
+        for (int i = 0; i < k; i++) inPk = std::max({ inPk, inCh != 1 ? std::abs(wl_[i]) : 0.0f, inCh != 0 ? std::abs(wr_[i]) : 0.0f });
       segment(k, tick);
       for (int i = 0; i < k; i++) {
         const float a = std::max(std::abs(wl_[i]), std::abs(wr_[i]));
@@ -215,6 +220,7 @@ void Engine::process(const float* const* in, int numIn, float* const* out, int n
       }
       minG = std::min(minG, limiter_.process(wl_, wr_, k));
       outRing_.push(wl_, k);
+      if (recording_) recorder_.push(recDry_, wl_, wr_, k, inPk);
       for (int i = 0; i < k; i++) {
         pkL = std::max(pkL, std::abs(wl_[i])); pkR = std::max(pkR, std::abs(wr_[i]));
         muteG_ += clamp((mute ? 0.0f : 1.0f) - muteG_, -fadeStep_, fadeStep_);
@@ -284,7 +290,10 @@ void Engine::segment(int n, bool tick) {
     if (inf.kind != Kind::Fx) {
       if (tick || !s.running) { m.control(p, shared_); s.running = true; }
       m.process(wl_, r, n);
-      if (inf.kind == Kind::In) inRing_.push(wl_, n);
+      if (inf.kind == Kind::In) {
+        inRing_.push(wl_, n);
+        if (recording_) std::memcpy(recDry_, wl_, sizeof(float) * size_t(n));
+      }
     } else {
       const bool on = pv_[size_t(s.on)] > 0.5f;
       if (inf.tails) {

@@ -138,6 +138,172 @@ void PatchBrowser::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWhee
   repaint();
 }
 
+// ------------------------------------------------------------------------------------------ takes
+
+namespace {
+constexpr int kRow = 34;
+juce::String clock(double seconds) {
+  const int s = int(seconds);
+  return juce::String(s / 60) + ":" + juce::String(s % 60).paddedLeft('0', 2);
+}
+}  // namespace
+
+TakesPage::TakesPage(Processor& p) : proc_(p) {
+  for (auto* b : { &record_, &folder_ }) addAndMakeVisible(*b);
+  record_.setTooltip("Record the dry guitar and the finished sound  [R]");
+  record_.setAccent(true);
+  record_.onClick = [this] { if (proc_.takes.recording()) proc_.takes.stopRecording(); else proc_.takes.record(); };
+  folder_.onClick = [this] { proc_.takes.folder().createDirectory(); proc_.takes.folder().revealToUser(); };
+  proc_.takes.changed.addChangeListener(this);
+}
+
+void TakesPage::resized() {
+  auto r = getLocalBounds().reduced(14);
+  r.removeFromTop(46);
+  auto foot = r.removeFromBottom(24);
+  record_.setBounds(foot.removeFromLeft(118));
+  foot.removeFromLeft(6);
+  folder_.setBounds(foot.removeFromLeft(118));
+  r.removeFromBottom(10);
+  rows_ = r;
+  scroll(0);
+}
+
+juce::Rectangle<int> TakesPage::row(int i) const { return { rows_.getX(), rows_.getY() + i * kRow - scroll_, rows_.getWidth(), kRow - 4 }; }
+
+TakesPage::Cells TakesPage::cells(juce::Rectangle<int> r) {
+  Cells c;
+  c.play = r.removeFromLeft(34);
+  r.removeFromLeft(8);
+  c.when = r.removeFromLeft(118);
+  c.patch = r.removeFromLeft(270);
+  c.length = r.removeFromLeft(56);
+  c.level = r.removeFromLeft(130);
+  c.del = r.removeFromRight(44);
+  c.note = r;
+  return c;
+}
+
+int TakesPage::rowAt(juce::Point<int> pt) const {
+  if (!rows_.contains(pt)) return -1;
+  for (int i = 0; i < int(proc_.takes.list().size()); i++) if (row(i).contains(pt)) return i;
+  return -1;
+}
+
+void TakesPage::scroll(int delta) {
+  scroll_ = juce::jlimit(0, juce::jmax(0, int(proc_.takes.list().size()) * kRow - rows_.getHeight()), scroll_ + delta);
+}
+
+void TakesPage::refresh() {
+  if (!isVisible()) return;
+  record_.setText(proc_.takes.recording() ? "Stop  " + clock(proc_.takes.recordedSeconds()) : juce::String("Record"));
+  record_.setLit(proc_.takes.recording());
+  if (proc_.takes.playing().isNotEmpty()) repaint(rows_);
+}
+
+void TakesPage::paint(juce::Graphics& g) {
+  const auto& p = pal();
+  const auto& takes = proc_.takes;
+  sheet(g, getLocalBounds());
+  auto head = getLocalBounds().reduced(14).removeFromTop(20).toFloat();
+  drawLabel(g, "Takes", head, juce::Justification::centredLeft, p.ink, 10.5f, 0.14f, true);
+  drawLabel(g, "play runs your dry guitar through the current patch   Esc to close", head, juce::Justification::centredRight, p.ink2, 8.5f, 0.08f);
+  const auto top = cells({ rows_.getX(), rows_.getY() - 20, rows_.getWidth(), 16 });
+  const auto title = [&](const char* t, juce::Rectangle<int> r) { drawLabel(g, t, r.toFloat(), juce::Justification::centredLeft, p.ink2, 8.0f); };
+  title("recorded", top.when); title("patch", top.patch); title("length", top.length); title("dry peak", top.level); title("guitar, pickup, what you played", top.note);
+
+  const auto message = getLocalBounds().reduced(14).removeFromBottom(24).withTrimmedLeft(256).toFloat();
+  const bool news = takes.message().isNotEmpty();
+  drawText(g, news ? takes.message() : takes.folder().getFullPathName(), message, juce::Justification::centredLeft, news ? p.accent : p.ink2, mono(9.5f));
+
+  if (takes.list().empty()) {
+    drawText(g, takes.recording() ? "Recording..." : "No takes yet. Press R, play, press R again.", rows_.toFloat(), juce::Justification::centred, p.ink2, mono(11));
+    return;
+  }
+  g.saveState();
+  g.reduceClipRegion(rows_);
+  for (int i = 0; i < int(takes.list().size()); i++) {
+    const Take& t = takes.list()[size_t(i)];
+    const auto r = row(i);
+    if (!r.intersects(rows_)) continue;
+    const auto c = cells(r);
+    const bool on = takes.playing() == t.id, hover = hover_ == i;
+    g.setColour(p.face);
+    g.fillRoundedRectangle(r.toFloat(), 5);
+    if (on) {
+      g.setColour(p.accent.withAlpha(0.16f));
+      g.fillRoundedRectangle(r.toFloat().withWidth(float(r.getWidth()) * float(takes.position())), 5);
+    }
+    g.setColour(on ? p.accent : hover ? p.ink : p.line2);
+    g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 5, 1);
+    const auto box = c.play.toFloat().withSizeKeepingCentre(9, 10);
+    g.setColour(on ? p.accent : p.ink);
+    if (on) g.fillRect(box);
+    else { juce::Path tri; tri.addTriangle(box.getTopLeft(), box.getBottomLeft(), { box.getRight(), box.getCentreY() }); g.fillPath(tri); }
+    const auto text = [&](const juce::String& s, juce::Rectangle<int> b, juce::Colour colour) { drawText(g, s, b.withTrimmedRight(8).toFloat(), juce::Justification::centredLeft, colour, mono(10)); };
+    text(t.when.formatted("%d %b %H:%M"), c.when, p.ink2);
+    text(t.patch, c.patch, p.ink);
+    text(clock(t.seconds), c.length, p.ink);
+    const bool bad = t.clipped || t.gaps;
+    text(t.peakDb <= -120.0f ? juce::String("?") : juce::String(t.peakDb, 1) + " dB" + (t.clipped ? "  clipped" : t.gaps ? "  gaps" : ""), c.level, bad ? p.accent : p.ink);
+    text(t.note.isNotEmpty() ? t.note : juce::String("add a note"), c.note, t.note.isNotEmpty() ? p.ink : p.ink2.withAlpha(hover ? 1.0f : 0.5f));
+    drawLabel(g, "del", c.del.toFloat(), juce::Justification::centred, hover ? p.ink : p.ink2, 8.0f, 0.08f);
+  }
+  g.restoreState();
+}
+
+void TakesPage::mouseDown(const juce::MouseEvent& e) {
+  const int i = rowAt(e.getPosition());
+  if (i < 0) return;
+  const auto c = cells(row(i));
+  if (c.del.contains(e.getPosition())) confirmDelete(i);
+  else if (c.note.contains(e.getPosition())) editNote(i);
+  else if (proc_.takes.playing() == proc_.takes.list()[size_t(i)].id) proc_.takes.stopPlaying();
+  else proc_.takes.play(i);
+}
+
+void TakesPage::editNote(int index) {
+  const Take t = proc_.takes.list()[size_t(index)];
+  auto* w = new juce::AlertWindow("Note", "Which guitar and pickup, and what you played.", juce::MessageBoxIconType::NoIcon, getTopLevelComponent());
+  w->addTextEditor("note", t.note);
+  w->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
+  w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+  juce::Component::SafePointer<TakesPage> self(this);
+  w->enterModalState(true, juce::ModalCallbackFunction::create([self, w, id = t.id](int r) {
+    if (!self || r != 1) return;
+    auto& takes = self->proc_.takes;                          // the list may have changed meanwhile
+    for (int i = 0; i < int(takes.list().size()); i++) if (takes.list()[size_t(i)].id == id) { takes.setNote(i, w->getTextEditorContents("note")); break; }
+  }), true);
+}
+
+void TakesPage::confirmDelete(int index) {
+  const Take t = proc_.takes.list()[size_t(index)];
+  juce::Component::SafePointer<TakesPage> self(this);
+  juce::AlertWindow::showAsync(juce::MessageBoxOptions()
+                                   .withIconType(juce::MessageBoxIconType::NoIcon)
+                                   .withTitle("Delete take")
+                                   .withMessage("Move \"" + t.id + "\" to the bin?")
+                                   .withButton("Delete", 1)
+                                   .withButton("Cancel", 0)
+                                   .withAssociatedComponent(this),
+                               [self, id = t.id](int r) {
+                                 if (!self || r != 1) return;
+                                 auto& takes = self->proc_.takes;
+                                 for (int i = 0; i < int(takes.list().size()); i++) if (takes.list()[size_t(i)].id == id) { takes.remove(i); break; }
+                               });
+}
+
+void TakesPage::mouseMove(const juce::MouseEvent& e) {
+  const int i = rowAt(e.getPosition());
+  if (i != hover_) { hover_ = i; repaint(); }
+  setMouseCursor(i >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+void TakesPage::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) {
+  scroll(-int(w.deltaY * 240.0f));
+  repaint();
+}
+
 // ------------------------------------------------------------------------------------ diagnostics
 
 Diagnostics::Diagnostics(Processor& p) : proc_(p) {

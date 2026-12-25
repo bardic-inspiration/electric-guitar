@@ -16,6 +16,7 @@ add_library(gx_dsp STATIC
   log.cpp
   analysis.cpp
   offline.cpp
+  recorder.cpp
   ${GX_MODULE_SOURCES}
   ${CMAKE_CURRENT_BINARY_DIR}/registry.gen.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/factory.gen.cpp)

@@ -20,6 +20,7 @@
 #include <vector>
 #include "core/limiter.h"
 #include "module.h"
+#include "recorder.h"
 
 namespace gx {
 
@@ -149,6 +150,9 @@ class Engine {
   const ScopeRing& outScope() const { return outRing_; }
   PerfStats& perf() { return perf_; }
   LatencyProbe& probe() { return probe_; }
+  // Takes: the signal leaving the IN module and the output after the limiter (mute does not silence
+  // a take). prepare() ends a running one, because the sample rate may change.
+  Recorder& recorder() { return recorder_; }
 
  private:
   void segment(int n, bool tick);
@@ -179,6 +183,9 @@ class Engine {
   ScopeRing inRing_{ 8192 }, outRing_{ 8192 };
   PerfStats perf_;
   LatencyProbe probe_;
+  Recorder recorder_;
+  bool recording_ = false;               // audio thread, for the current block
+  float recDry_[kMaxCtrl] = {};
   double modNs_[kMaxSlots] = {};
 };
 

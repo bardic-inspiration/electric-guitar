@@ -7,8 +7,8 @@ namespace gxapp {
 namespace {
 constexpr int kPad = 14, kTop = 54, kLcdH = 152, kGap = 8, kFoot = 24;
 int gEditors = 0;     // message thread only
-const char* kHints = "SPACE loop   ENTER stop   T tuner   M mute   TAB scene   \xe2\x86\x90 \xe2\x86\x92 patch   1-9 pick   P patches   K click   . tap   D diag";
-const char* kHostHints = "T tuner   M mute   TAB scene   \xe2\x86\x90 \xe2\x86\x92 patch   1-9 pick   P patches   K click   . tap   D diag";
+const char* kHints = "SPACE loop   ENTER stop   R record   T tuner   M mute   TAB scene   \xe2\x86\x90 \xe2\x86\x92 patch   1-9 pick   P patches   K click   . tap   D diag";
+const char* kHostHints = "R record   T tuner   M mute   TAB scene   \xe2\x86\x90 \xe2\x86\x92 patch   1-9 pick   P patches   K click   . tap   D diag";
 }
 
 // Everything is laid out on this fixed-size component; the editor scales it.
@@ -31,7 +31,7 @@ class Editor::Content : public juce::Component {
   Editor& ed_;
 };
 
-Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p), browser_(p), diag_(p) {
+Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p), browser_(p), takes_(p), diag_(p) {
   auto& set = proc_.settings();
   setDark(set.getBoolValue("dark", juce::Desktop::getInstance().isDarkModeActive()));
   look_->refresh();
@@ -45,10 +45,11 @@ Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p),
   lcd_.onPatchClick = [this] { showBrowser(!browser_.isVisible()); };
   for (int s = 0; s < proc_.engine.numSlots(); s++) content_->addAndMakeVisible(cards_.add(new ModuleCard(proc_, s)));
   content_->addChildComponent(browser_);
+  content_->addChildComponent(takes_);
   content_->addChildComponent(diag_);
   browser_.onClose = [this] { showBrowser(false); };
 
-  for (auto* b : { &prev_, &next_, &patch_, &sceneA_, &sceneB_, &save_, &tuner_, &mute_, &audio_, &power_, &diagBtn_, &theme_ }) content_->addAndMakeVisible(*b);
+  for (auto* b : { &prev_, &next_, &patch_, &sceneA_, &sceneB_, &save_, &rec_, &takesBtn_, &tuner_, &mute_, &audio_, &power_, &diagBtn_, &theme_ }) content_->addAndMakeVisible(*b);
   prev_.px = next_.px = 14;
   theme_.px = 12;
   prev_.setTooltip("Previous patch  [Left]");
@@ -57,6 +58,8 @@ Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p),
   sceneA_.setTooltip("Scene A  [Tab]");
   sceneB_.setTooltip("Scene B: the patch's second sound  [Tab]");
   save_.setTooltip("Save what you hear as your own patch  [Ctrl+S]");
+  rec_.setTooltip("Record the dry guitar and the finished sound  [R]");
+  takesBtn_.setTooltip("Your recordings: play them through any patch");
   tuner_.setTooltip("Tuner  [T]");
   mute_.setTooltip("Mute the output  [M]");
   audio_.setTooltip("Audio device, sample rate and buffer size");
@@ -70,6 +73,9 @@ Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p),
   sceneA_.onClick = [this] { proc_.setScene(false); };
   sceneB_.onClick = [this] { proc_.setScene(true); };
   save_.onClick = [this] { savePatch(); };
+  rec_.setAccent(true);
+  rec_.onClick = [this] { toggleRecording(); };
+  takesBtn_.onClick = [this] { showTakes(!takes_.isVisible()); };
   tuner_.onClick = [this] { proc_.setTuner(!proc_.tuner()); };
   mute_.onClick = [this] { if (!proc_.tuner()) proc_.engine.setMute(!proc_.engine.muted()); };
   audio_.onClick = [this] { if (proc_.host) proc_.host->showAudioSettings(); };
@@ -114,13 +120,15 @@ void Editor::layout() {
   content_->setBounds(0, 0, kW, kH);
   auto r = juce::Rectangle<int>(0, 0, kW, kH);
   auto top = r.removeFromTop(kTop).reduced(kPad, 0).withSizeKeepingCentre(kW - 2 * kPad, 26);
-  // right to left: theme, diag, pwr, audio | mute, tuner | save, scenes | patch selector
+  // right to left: theme, diag, pwr, audio | mute, tuner | takes, rec | save, scenes | patch selector
   const auto put = [&top](Btn& b, int w, int gap = 5) { b.setBounds(top.removeFromRight(w)); top.removeFromRight(gap); };
   put(theme_, 26);
   put(diagBtn_, 48, proc_.host ? 5 : 14);
   if (proc_.host) { put(power_, 62); put(audio_, 54, 14); }
   put(mute_, 50);
   put(tuner_, 56, 14);
+  put(takesBtn_, 50, 3);
+  put(rec_, 54, 14);
   put(save_, 50, 14);
   put(sceneB_, 28, 2);
   put(sceneA_, 28, 14);
@@ -137,6 +145,7 @@ void Editor::layout() {
   r.removeFromTop(kGap + 2);
   grid_ = r;
   browser_.setBounds(grid_);
+  takes_.setBounds(grid_);
   diag_.setBounds(grid_);
   // four columns; a module that asks for two takes two
   const int cols = 4, rows = 4;
@@ -153,7 +162,8 @@ void Editor::layout() {
 void Editor::syncPatch() {
   const int i = proc_.patch();
   const juce::String bank = i >= 0 ? S(proc_.bank.at(i).bank) : juce::String();
-  patch_.setText((bank.isNotEmpty() ? bank + "  /  " : juce::String()) + proc_.patchName() + (proc_.dirty() ? " *" : "") + juce::String::fromUTF8("   \xe2\x96\xbe"));
+  const bool roomForBank = bank.isNotEmpty() && bank.length() + proc_.patchName().length() <= 30;    // the display names it anyway
+  patch_.setText((roomForBank ? bank + "  /  " : juce::String()) + proc_.patchName() + (proc_.dirty() ? " *" : "") + juce::String::fromUTF8("   \xe2\x96\xbe"));
   sceneA_.setLit(!proc_.sceneB());
   sceneB_.setLit(proc_.sceneB());
   sceneB_.setAccent(true);
@@ -166,13 +176,20 @@ void Editor::syncPatch() {
 void Editor::timerCallback() {
   tick_++;
   lcd_.refresh();
-  if (!browser_.isVisible() && !diag_.isVisible())
+  if (!browser_.isVisible() && !takes_.isVisible() && !diag_.isVisible())
     for (auto* c : cards_) c->refresh();
+  takes_.refresh();
   diag_.refresh();
   if (tick_ % 6 == 0) {
     tuner_.setLit(proc_.tuner());
     mute_.setLit(proc_.engine.muted() && !proc_.tuner());
     mute_.setAccent(true);
+    const bool rec = proc_.takes.recording();
+    const int s = int(proc_.takes.recordedSeconds());
+    rec_.setLit(rec);
+    rec_.setText(rec ? juce::String(s / 60) + ":" + juce::String(s % 60).paddedLeft('0', 2) : juce::String("Rec"));
+    takesBtn_.setLit(takes_.isVisible());
+    takesBtn_.setDot(proc_.takes.playing().isNotEmpty() ? 2 : 0);
     diagBtn_.setLit(diag_.isVisible());
     patch_.setLit(browser_.isVisible());
     juce::String status;
@@ -189,18 +206,23 @@ void Editor::timerCallback() {
   }
 }
 
-void Editor::showBrowser(bool on) {
-  if (on) { diag_.setVisible(false); browser_.sync(); }
-  browser_.setVisible(on);
-  for (auto* c : cards_) c->setVisible(!on && !diag_.isVisible());
+void Editor::showPage(juce::Component* page) {
+  for (juce::Component* c : { static_cast<juce::Component*>(&browser_), static_cast<juce::Component*>(&takes_), static_cast<juce::Component*>(&diag_) }) c->setVisible(c == page);
+  for (auto* c : cards_) c->setVisible(page == nullptr);
   grabKeyboardFocus();
 }
 
-void Editor::showDiagnostics(bool on) {
-  if (on) browser_.setVisible(false);
-  diag_.setVisible(on);
-  for (auto* c : cards_) c->setVisible(!on && !browser_.isVisible());
-  grabKeyboardFocus();
+void Editor::showBrowser(bool on) {
+  if (on) browser_.sync();
+  if (on || browser_.isVisible()) showPage(on ? &browser_ : nullptr);
+}
+void Editor::showDiagnostics(bool on) { if (on || diag_.isVisible()) showPage(on ? &diag_ : nullptr); }
+void Editor::showTakes(bool on) { if (on || takes_.isVisible()) showPage(on ? &takes_ : nullptr); }
+
+void Editor::toggleRecording() {
+  auto& takes = proc_.takes;
+  if (takes.recording()) takes.stopRecording(); else takes.record();
+  if (takes.message().isNotEmpty()) showTakes(true);         // it says what went wrong
 }
 
 void Editor::setTheme(bool dark) {
@@ -237,6 +259,7 @@ bool Editor::keyPressed(const juce::KeyPress& k) {
   const auto ch = juce::CharacterFunctions::toLowerCase(k.getTextCharacter());
   if (c == juce::KeyPress::escapeKey) {
     if (browser_.isVisible()) showBrowser(false);
+    else if (takes_.isVisible()) showTakes(false);
     else if (diag_.isVisible()) showDiagnostics(false);
     else if (proc_.tuner()) proc_.setTuner(false);
     return true;
@@ -266,6 +289,7 @@ bool Editor::keyPressed(const juce::KeyPress& k) {
     return true;
   }
   switch (ch) {
+    case 'r': toggleRecording(); return true;
     case 't': proc_.setTuner(!proc_.tuner()); return true;
     case 'm': if (!proc_.tuner()) proc_.engine.setMute(!proc_.engine.muted()); return true;
     case 'p': showBrowser(!browser_.isVisible()); return true;

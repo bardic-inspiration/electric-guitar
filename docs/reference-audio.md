@@ -67,7 +67,7 @@ Played this way, every patch came out thinner and brighter than its record, by a
 
 Forty-three patches being wrong in the same direction is less likely than the one thing they share being off: the string model. Reading its code suggests why (its upper harmonics ring for seconds and its pickup resonance is a 9.5 dB peak), but that was not checked against a real guitar. Rolling the dry signal off at 6 dB per octave above 500 Hz removes most of the shared difference (RMS gap over all songs 6.9 → 4.8 dB; rolling off from 300 Hz does as well, from 1 kHz a little worse at 5.3). That corrected signal is what the patches were measured and fitted on.
 
-What all patches still share after that (within 3 dB) is subtracted as well, so the comparison only ever asks how a patch differs from its record *relative to the rest of the bank*. This leaves the overall voicing of the bank where it was: the measurement cannot tell a string model that is too bright from a bank that is too bright. **A dry recording of a real guitar would settle that**, and would replace the roll-off with a measured correction.
+What all patches still share after that (within 3 dB) is subtracted as well, so the comparison only ever asks how a patch differs from its record *relative to the rest of the bank*. This leaves the overall voicing of the bank where it was: the measurement cannot tell a string model that is too bright from a bank that is too bright. **A dry recording of a real guitar would settle that**, and would replace the roll-off with a measured correction. The app can now make one: **REC**, then the `dry.wav` in `Music/Electric Guitar` (see "Recording yourself" in the README). None has been used here yet.
 
 ### Fitting
 

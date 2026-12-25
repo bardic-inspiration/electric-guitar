@@ -3,7 +3,7 @@
 // the device you chose.
 //
 //   "Electric Guitar" [--patch <name>] [--dark | --light] [--list-devices]
-//                     [--screenshot <file.png> [--view browser|diag|tuner] [--scene b]]
+//                     [--screenshot <file.png> [--view browser|takes|diag|tuner] [--scene b]]
 //                     [--selftest]     drive every patch, key and page without a sound card; exit 0 if all is well
 #include <juce_core/system/juce_TargetPlatform.h>
 
@@ -100,6 +100,7 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
       if (auto* e = window_->editor()) {
         if (view == "browser") e->showBrowser(true);
         if (view == "diag") e->showDiagnostics(true);
+        if (view == "takes") e->showTakes(true);
         if (view == "tuner") proc_->setTuner(true);
       }
       playDemo(view == "tuner");
@@ -290,6 +291,55 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
     }
     proc_->setTuner(true);  run(40); check(paint(), "paint tuner");
     proc_->setTuner(false);
+
+    // a take: record a riff, list it, play it back into a silent input, note, delete
+    {
+      auto& takes = proc_->takes;
+      const juce::File real = takes.folder(), temp = juce::File::createTempFile("takes");
+      takes.setFolder(temp);
+      proc_->selectPatch(proc_->bank.find("12:51"));          // not a name a file may have
+      proc_->setValue("in.gain", 6.0f);
+      run(20);
+      const auto ready = proc_->host;
+      proc_->host = nullptr;                                  // there is no sound card to be switched on
+      check(e->keyPressed(juce::KeyPress('r', 0, 'r')) && takes.recording(), "start recording");
+      run(500);
+      proc_->setScene(true);
+      takes.poll();
+      run(100);
+      check(e->keyPressed(juce::KeyPress('r', 0, 'r')) && !takes.recording(), "stop recording");
+      check(takes.list().size() == 1 && takes.message().isEmpty(), "the take is listed");
+      if (takes.list().size() == 1) {
+        const Take t = takes.list()[0];
+        check(std::abs(t.seconds - 600.0 * block / sr) < 1e-6 && t.dry.existsAsFile() && t.wet.existsAsFile() && !t.clipped && !t.gaps, "the take is complete");
+        const juce::var meta = juce::JSON::parse(t.meta);
+        check(meta["patch"].toString().startsWith("12:51") && meta["changes"].size() == 1 && std::abs(double(meta["settings"]["in.gain"]) - 6.0) < 1e-3, "the take says how it was made");
+        takes.setNote(0, "bridge pickup");
+        takes.rescan();
+        check(takes.list()[0].note == "bridge pickup", "the note is kept");
+        proc_->setValue("in.gain", -3.0f);                    // the trim must not be applied to a take twice
+        run(20);
+        proc_->engine.module(proc_->engine.slotIndex("in")).meter[0].store(0);
+        check(takes.play(0), "play the take");
+        for (int b = 0; b < 700; b++) {
+          buf.clear();
+          proc_->processBlock(buf, midi);
+        }
+        const float back = juce::Decibels::gainToDecibels(proc_->engine.module(proc_->engine.slotIndex("in")).meter[0].load());
+        check(std::abs(back - t.peakDb) < 0.2f, "the take plays at its own level");
+        e->showTakes(true);
+        check(paint(), "paint takes");
+        e->showTakes(false);
+        takes.stopPlaying();
+        for (const auto& f : { t.dry, t.wet, t.meta }) f.deleteFile();   // not to the bin: nobody wants these back
+        takes.rescan();
+        check(takes.list().empty(), "the take is gone");
+      }
+      proc_->host = ready;
+      proc_->setValue("in.gain", 0.0f);
+      temp.deleteRecursively();
+      takes.setFolder(real);
+    }
 
     // a user patch: save, find, reload from disk in a second bank, delete
     proc_->selectPatch(proc_->bank.find("Lady Writer"));

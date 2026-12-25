@@ -1,8 +1,8 @@
 # Electric Guitar
 
-A guitar processor: plug in, pick a sound, play. Fifteen modules from input trim to looper, 66 patches, a tuner and a metronome, as a **standalone app** (ASIO on Windows) and a **VST3 plugin**, built from one C++ codebase. The original browser version is still here and is described at the end.
+A guitar processor: plug in, pick a sound, play. Fifteen modules from input trim to looper, 66 patches, a tuner, a metronome and a backing band, as a **standalone app** (ASIO on Windows) and a **VST3 plugin**, built from one C++ codebase. The original browser version is still here and is described at the end.
 
-![The panel](docs/img/panel.png)
+![The panel](docs/img/panel-dark.png)
 
 ## Get it running (Windows)
 
@@ -66,6 +66,7 @@ All patches are levelled to the same loudness, so switching never jumps in volum
 | LP | Looper | Record, play, overdub; free or locked to bars |
 | OUT | Output | Volume, patch level, meters, safety limiter |
 | TP | Tempo | Metronome with count-in and tap tempo |
+| BD | Band | Drums and bass to play along to; has its own page |
 
 **Knobs:** drag up or down (`Shift` for fine), mouse wheel, double-click for the default, `Alt`-click to type a value. Stepped knobs open a list when clicked.
 
@@ -80,10 +81,55 @@ All patches are levelled to the same loudness, so switching never jumps in volum
 | `T` | Tuner (mutes the output while it is up) |
 | `M` | Mute |
 | `K` / `.` | Metronome start-stop / tap tempo |
+| `G` / `Shift+G` | Band page / play and stop the band |
+| `L` | Listen page |
 | `D` | Diagnostics |
 | `Ctrl+S` | Save patch |
 
-**MIDI:** program change selects a patch, CC 64 selects the scene (≥ 64 = B), CC 80 is the looper's main button, CC 81 stops it.
+**MIDI:** program change selects a patch, CC 64 selects the scene (≥ 64 = B), CC 80 is the looper's main button, CC 81 stops it, CC 82 plays and stops the band.
+
+## The band
+
+**BAND** (`G`, or the `BD` tag) opens a drummer and a bass player to practise with. `Shift+G` starts and stops them from anywhere.
+
+![The band](docs/img/band.png)
+
+- **Styles** load a beat, a bassline, chords and a tempo in one click. Hover for what each leans on.
+- **Beats** (24) and **basslines** (24) can be mixed freely; both lists run from gentle to punchy. The bass always follows the drummer's swing, so any two fit. The small figure is the tempo a beat was written for.
+- **Key, major / minor, chords.** The bass is worked out from them: right thirds and sevenths, never below the open E. The display shows the chord names and the bar you are in.
+- **Kit** and **Tone** swap the drums (brush, soft, dry, tight, rock, room, box, machine) and the bass (flats, finger, pick, synth, fuzz) under any pattern; AUTO is the one it was written for.
+- It starts with the metronome's count-in, or on the next bar line if the metronome is running. The click is silent while the band plays unless **Click** is on. Changes take over on a bar line, after a fill; **Fills** also adds one every 4 or 8 bars. One stop for everything: `K` stops the band too.
+- Patches never touch the band and guitar effects never reach it. Takes include it, like the metronome. In a host it follows the host's tempo.
+
+Everything is synthesised, there are no samples, and nobody has listened to it yet. All beats and basslines are levelled, and together sit about 2 dB under a patch at the default volume. How it was made and measured: [docs/band.md](docs/band.md).
+
+## Reading the panel
+
+A radio console at midnight: brushed steel, black keys and knobs, and one lit window. Lamplight means something is live: a module that is on, a level, the trace, the knob in your hand. Red means recording, muted, clipped or failed. Everything else is set and standing still.
+
+- **The dial.** The patches of the current bank are its stations and the needle stands at the one you hear. Click a station to go there; `1`–`9` count from the left. While the tuner is up, the dial is the tuner's.
+- **The chain** under it: a bright tag over a lit bar is on. Click to switch.
+- The key at the far right of the toolbar changes between midnight and daylight.
+
+![The patch browser](docs/img/patches.png)
+
+![By day](docs/img/panel.png)
+
+## Listening
+
+**LISTEN** (or `L`) names the notes and chords you play and works out the key. It is off until you press **Start listening**, and the switch is remembered. It hears the clean guitar, so no patch confuses it.
+
+![Listen](docs/img/listen.png)
+
+- **Now:** the note or chord, large, with its place in the key (`vi`) and its notes. Dimmed: it has stopped sounding.
+- **Key:** nothing until enough has been played, about ten seconds of chords. Then the likeliest key, how sure that is, and the runner-up. What you played fades from its memory over about 40 seconds of playing; pauses cost nothing.
+- **Circle of fifths:** chords light up as you play them and fade; the beads on the rim are single notes. The frame holds the six chords of the key, the bold one is home.
+- **The row of chords:** a progression that repeats, as numerals, with the times round. Lit is where you are, outlined what comes next. Until something repeats it shows the chords of the key.
+- **The strip** is the last half minute; **the neck** shows the key's scale, home filled, what sounds lit.
+
+**WINDOW** puts it in a window of its own beside the panel, where the panel's keys still work. **CLEAR** makes it forget. **SET BAND**, once the key is known, puts the band in it.
+
+It names a note about 0.1 s after you pick it and a chord about 0.2 s after you strum it. On sampled electric guitars it had single notes right 98–100 % of the time and chords 91–94 %, with 1.5–2.5 % wrong; the key was right for 68 of 72 progressions. No one has tried it with a guitar in hand. [docs/listening.md](docs/listening.md) has the method, the numbers and where it fails. `gx listen --in "... dry.wav"` does the same for a recorded take.
 
 ## Recording yourself
 
@@ -92,7 +138,7 @@ All patches are levelled to the same loudness, so switching never jumps in volum
 | File | |
 |---|---|
 | `... dry.wav` | The guitar as the effects receive it: selected input, after the input trim, before everything else. Mono, 32-bit float |
-| `... wet.wav` | What came out, metronome and looper included. Stereo, 24-bit. Muting the output does not silence it |
+| `... wet.wav` | What came out, metronome, band and looper included. Stereo, 24-bit. Muting the output does not silence it |
 | `... .json` | Patch and scene, every setting at the start, patch changes on the way, peak level, whether the input clipped, your note |
 
 The dry file is the one that matters for refining tones: `gx render --patch "Reptilia" --in "... dry.wav" --out out.wav` plays it through any patch, including ones that do not exist yet. Aim for a dry peak of −18 to −6 dB. A take ends by itself after 10 minutes, or when the sample rate changes.
@@ -111,7 +157,7 @@ Processing cost where it was built (one core of a 2.1 GHz Xeon, 64-sample blocks
 
 Verified here, on Linux:
 
-- 62 tests pass: the building blocks, each module, recording (a dry take replayed through its patch gives the recorded sound), engine invariants (limiter ceiling, identical output at any buffer size, click-free bypass, random knob-twisting, recovery from garbage input), every patch for safety and loudness, golden fingerprints of every patch, and sample-level parity with the web version's worklets (gate, compressor, limiter, envelope filter, modulation) run under Node.
+- 95 tests pass: the building blocks, each module, the band (timing, tuning, levels), note, chord and key detection, recording (a dry take replayed through its patch gives the recorded sound), engine invariants (limiter ceiling, identical output at any buffer size, click-free bypass, random knob-twisting, recovery from garbage input), every patch for safety and loudness, golden fingerprints of every patch, and sample-level parity with the web version's worklets (gate, compressor, limiter, envelope filter, modulation) run under Node.
 - The standalone app starts, draws every page in both themes, and passes its own `--selftest` (every patch and scene through the audio path, every shortcut, save / reload / delete of a user patch, state round trip).
 - The VST3 passes [pluginval](https://github.com/Tracktion/pluginval) at strictness 10.
 
@@ -139,16 +185,18 @@ scripts/check.sh
 | `gx show --patch "Reptilia"` | Every value a patch sets, presets resolved |
 | `scripts/reference/reference.py` | Measure the song patches against the recordings (see [docs/reference-audio.md](docs/reference-audio.md)) |
 | `gx bench` | Cost per patch and per module |
+| `gx band --style "Garage" --key A --out band.wav` | The band on its own, or under a patch with `--patch`; `--calibrate` levels it after a change to `src/dsp/band` |
 | `gx level` | Loudness of every patch; `scripts/level.py` writes the trims back into `patches/factory.json` |
 | `gx_tests patches.golden --update` | Accept the current sound as the new reference after a deliberate change |
 | `"Electric Guitar" --selftest` | Drive the whole app without a sound card |
-| `"Electric Guitar" --screenshot panel.png --patch "Glass"` | Render the panel to a file |
+| `"Electric Guitar" --screenshot panel.png --patch "Glass"` | Render the panel to a file; `--view browser` for a page, `--light`, `--scale 1` |
 
 ```
 src/dsp/            the whole signal path: plain C++20, no dependencies
   core/             filters, oversampling, waveshapers, delay lines, tone stack, pitch shifter, limiter
   modules/*.cpp     one file per module; the build picks them up by name
   engine.*          chain, bypass crossfades, limiter, metering, CPU accounting, latency probe
+  band/             the backing band: patterns, drum and bass synthesis
   recorder.*        takes: lock-free ring and the thread that writes the files
   patches.*         patch format and bank;  tuner.*  YIN;  log.*  lock-free logger
 src/app/            JUCE: Processor (plugin), Editor and widgets (panel), Takes (recordings), Standalone (device handling)
@@ -165,7 +213,7 @@ tools/gx.cpp        the offline tool
 
 - **JUCE 9** is dual-licensed: AGPLv3 or a commercial JUCE licence. Building and playing this yourself is fine either way. If you distribute the app or plugin, you must either comply with the AGPLv3 (which means publishing the source under it) or hold a commercial JUCE licence.
 - The **ASIO SDK** bundled with JUCE is under the Steinberg ASIO licence or GPLv3; the same applies to distributing a build with ASIO enabled. "ASIO" is a trademark of Steinberg.
-- **JetBrains Mono** (the panel's typeface, in `assets/fonts`) is under the SIL Open Font License.
+- **Barlow Semi Condensed** (the panel's typeface, in `assets/fonts`) is under the SIL Open Font License.
 
 ---
 

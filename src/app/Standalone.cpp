@@ -3,7 +3,8 @@
 // the device you chose.
 //
 //   "Electric Guitar" [--patch <name>] [--dark | --light] [--list-devices]
-//                     [--screenshot <file.png> [--view browser|takes|diag|tuner] [--scene b]]
+//                     [--screenshot <file.png> [--view browser|takes|diag|tuner|band|listen|listen-window] [--scene b] [--scale 2]
+//                                              [--phrase song|chords|lead|riff|arp|mixed]]
 //                     [--selftest]     drive every patch, key and page without a sound card; exit 0 if all is well
 #include <juce_core/system/juce_TargetPlatform.h>
 
@@ -12,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <juce_audio_utils/juce_audio_utils.h>
+#include "band/patterns.h"
 #include "Editor.h"
 #include "Processor.h"
 #include "analysis.h"
@@ -23,10 +25,43 @@ namespace gxapp {
 using gx::LogLevel;
 using gx::logf;
 
+// The native title bar stays (it brings the system's own snapping and menus) but takes the panel's
+// colours where the system lets it: Windows 11, and the dark one on Windows 10.
+static void tintTitleBar([[maybe_unused]] juce::Component& window) {
+#if JUCE_WINDOWS
+  static juce::DynamicLibrary dwm("dwmapi.dll");
+  using Set = long(__stdcall*)(void*, unsigned long, const void*, unsigned long);
+  const auto set = reinterpret_cast<Set>(dwm.getFunction("DwmSetWindowAttribute"));
+  void* const hwnd = window.getWindowHandle();
+  if (set == nullptr || hwnd == nullptr) return;
+  const auto bgr = [](juce::Colour c) { return (unsigned long)(c.getRed() | c.getGreen() << 8 | c.getBlue() << 16); };
+  const int dark = isDark() ? 1 : 0;
+  const unsigned long bar = bgr(isDark() ? pal().bg : pal().panel), text = bgr(pal().ink);
+  set(hwnd, 20, &dark, 4);      // DWMWA_USE_IMMERSIVE_DARK_MODE
+  set(hwnd, 35, &bar, 4);        // DWMWA_CAPTION_COLOR
+  set(hwnd, 36, &text, 4);      // DWMWA_TEXT_COLOR
+#endif
+}
+
+// The audio settings, on a plate like everything else.
+class AudioSheet : public juce::Component {
+ public:
+  explicit AudioSheet(juce::AudioDeviceManager& dm) : sel_(dm, 1, 2, 2, 2, true, false, true, false) {
+    addAndMakeVisible(sel_);
+    setSize(540, 460);
+  }
+  void paint(juce::Graphics& g) override { fillSteel(g, getLocalBounds().toFloat(), 0, pal().panel); }
+  void resized() override { sel_.setBounds(getLocalBounds().reduced(10)); }
+  void parentHierarchyChanged() override { if (auto* w = getTopLevelComponent(); w != this) tintTitleBar(*w); }
+
+ private:
+  juce::AudioDeviceSelectorComponent sel_;
+};
+
 class MainWindow : public juce::DocumentWindow {
  public:
   explicit MainWindow(Processor& p)
-      : juce::DocumentWindow("Electric Guitar", pal().panel, juce::DocumentWindow::minimiseButton | juce::DocumentWindow::closeButton), proc_(p) {
+      : juce::DocumentWindow("Electric Guitar", pal().bg, juce::DocumentWindow::minimiseButton | juce::DocumentWindow::closeButton), proc_(p) {
     setUsingNativeTitleBar(true);
     editor_.reset(dynamic_cast<Editor*>(p.createEditorAndMakeActive()));
     setContentNonOwned(editor_.get(), true);
@@ -34,7 +69,9 @@ class MainWindow : public juce::DocumentWindow {
     setResizeLimits(int(Editor::kW * 0.6), int(Editor::kH * 0.6), int(Editor::kW * 2.5), int(Editor::kH * 2.5));
     if (auto* c = getConstrainer()) c->setFixedAspectRatio(double(Editor::kW) / double(Editor::kH));
     centreWithSize(getWidth(), getHeight());
+    tintTitleBar(*this);
   }
+  void lookAndFeelChanged() override { juce::DocumentWindow::lookAndFeelChanged(); if (isOnDesktop()) tintTitleBar(*this); }     // the theme was switched
   ~MainWindow() override {
     clearContentComponent();
     if (editor_) proc_.editorBeingDeleted(editor_.get());
@@ -101,12 +138,17 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
         if (view == "browser") e->showBrowser(true);
         if (view == "diag") e->showDiagnostics(true);
         if (view == "takes") e->showTakes(true);
+        if (view == "band") e->showBand(true);
+        if (view.startsWith("listen")) { e->showListen(true); e->listenPage().setOn(true, false); }
+        if (view == "listen-window") e->listenPage().popOut(true);
         if (view == "tuner") proc_->setTuner(true);
       }
-      playDemo(view == "tuner");
-      juce::Timer::callAfterDelay(900, [this, shot] {
+      playDemo(option("--phrase").isNotEmpty() ? U(option("--phrase")) : view == "tuner" ? "tuner" : view.startsWith("listen") ? "song" : "mixed", view == "band");
+      const float scale = option("--scale").isNotEmpty() ? juce::jlimit(0.5f, 5.0f, option("--scale").getFloatValue()) : 2.0f;
+      juce::Timer::callAfterDelay(900, [this, shot, scale] {
         if (auto* e = window_ ? window_->editor() : nullptr) {
-          const juce::Image img = e->createComponentSnapshot(e->getLocalBounds(), true, 2.0f);
+          juce::Component* what = e->listenPage().poppedOut() ? e->listenPage().windowView() : e;
+          const juce::Image img = what->createComponentSnapshot(what->getLocalBounds(), true, scale);
           juce::File out = juce::File::getCurrentWorkingDirectory().getChildFile(shot);
           out.deleteFile();
           juce::FileOutputStream os(out);
@@ -159,10 +201,8 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
     logf(LogLevel::Info, "audio", on ? "power on" : "power off");
   }
   void showAudioSettings() override {
-    auto* sel = new juce::AudioDeviceSelectorComponent(dm_, 1, 2, 2, 2, true, false, true, false);
-    sel->setSize(520, 440);
     juce::DialogWindow::LaunchOptions o;
-    o.content.setOwned(sel);
+    o.content.setOwned(new AudioSheet(dm_));
     o.dialogTitle = "Audio";
     o.dialogBackgroundColour = pal().panel;
     o.escapeKeyTriggersCloseButton = true;
@@ -283,7 +323,7 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
     e->showBrowser(true);  check(paint(), "paint browser");
     e->showDiagnostics(true); run(10); check(paint(), "paint diagnostics");
     e->showDiagnostics(false);
-    for (const char key : { 't', 't', 'm', 'm', 'p', 'p', 'd', 'd', 'k', 'k', '.', '.', 'b', '3', '0' }) check(e->keyPressed(juce::KeyPress(key, 0, juce::juce_wchar(key))), "key");
+    for (const char key : { 't', 't', 'm', 'm', 'p', 'p', 'd', 'd', 'g', 'g', 'l', 'l', 'k', 'k', '.', '.', 'b', '3', '0' }) check(e->keyPressed(juce::KeyPress(key, 0, juce::juce_wchar(key))), "key");
     for (const int key : { juce::KeyPress::spaceKey, juce::KeyPress::spaceKey, juce::KeyPress::returnKey, juce::KeyPress::backspaceKey, juce::KeyPress::tabKey,
                            juce::KeyPress::leftKey, juce::KeyPress::rightKey, juce::KeyPress::escapeKey }) {
       check(e->keyPressed(juce::KeyPress(key)), "key");
@@ -291,6 +331,40 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
     }
     proc_->setTuner(true);  run(40); check(paint(), "paint tuner");
     proc_->setTuner(false);
+
+    // listening: names what is played, in the panel and in its own window, and costs nothing when off
+    {
+      auto& page = e->listenPage();
+      auto& tap = proc_->engine.listenTap();
+      const bool was = page.on();
+      page.setOn(false, false);
+      run(50);
+      check(!tap.listening() && tap.waiting() == 0, "nothing is listened to when off");
+      page.setOn(true, false);
+      juce::Thread::sleep(50);                                 // its thread starts with an empty ring
+      playDemo("song");
+      for (int k = 0; k < 200 && tap.waiting() > 0; k++) juce::Thread::sleep(5);
+      juce::Thread::sleep(50);
+      page.refresh();
+      check(page.heard().key == gx::Key{ 7, false }, "the key is heard");
+      check(page.heard().loop.size() == 4 && page.heard().loops == 3, "the progression is heard");
+      e->showListen(true);
+      check(paint(), "paint listen");
+      page.popOut(true);
+      auto* view = page.windowView();
+      check(view != nullptr && !page.isVisible() && view->createComponentSnapshot(view->getLocalBounds()).isValid(), "listen in a window");
+      if (view != nullptr) check(view->getTopLevelComponent()->keyPressed(juce::KeyPress('l', 0, 'l')) && page.isVisible(), "the panel's keys work in the window");
+      e->showListen(false);
+      const float key = proc_->value("band.key"), scale = proc_->value("band.scale");
+      page.onUseKey(5, false);
+      check(proc_->value("band.key") == 5 && proc_->value("band.scale") == 0, "the key found sets the band");
+      proc_->setValue("band.key", key);
+      proc_->setValue("band.scale", scale);
+      page.popOut(false);
+      check(page.windowView() == nullptr, "the window closes");
+      page.setOn(was, false);
+      proc_->prepareToPlay(sr, block);
+    }
 
     // a take: record a riff, list it, play it back into a silent input, note, delete
     {
@@ -341,6 +415,40 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
       takes.setFolder(real);
     }
 
+    // the band: play it, change patch and beat under it, stop
+    {
+      const int band = proc_->engine.slotIndex("band");
+      const auto state = [&] { return int(proc_->engine.module(band).meter[0].load()); };
+      const juce::KeyPress playKey('g', juce::ModifierKeys::shiftModifier, 'G');
+      e->showBand(true);
+      check(e->keyPressed(playKey), "band key");
+      check(run(1500) && state() == 2, "the band plays after the count-in");
+      proc_->setValue("band.beat", 5.0f);
+      proc_->selectPatch(3);
+      check(run(1500) && state() == 2 && proc_->value("band.beat") == 5.0f, "the band plays on through a patch change");
+      check(paint(), "paint band");
+      const auto tempoAfter = [&](int style, float byHand) {     // the tempo past the bar line after picking a style
+        proc_->setValue("tempo.bpm", 100.0f);
+        run(20);
+        e->bandPage().pickStyle(style);
+        if (byHand > 0) proc_->setValue("tempo.bpm", byHand);
+        for (int k = 0; k < 60; k++) { run(30); e->bandPage().refresh(); }
+        return proc_->value("tempo.bpm");
+      };
+      const int last = int(gx::band::styles().size()) - 1;
+      check(std::abs(tempoAfter(last, 0) - gx::band::styles()[size_t(last)].bpm) < 0.1f, "a style brings its tempo");
+      check(std::abs(tempoAfter(0, 97) - 97) < 0.1f, "a tempo set by hand after picking a style stands");
+      proc_->setValue("band.beat", 5.0f);
+      juce::MemoryBlock kept;
+      proc_->getStateInformation(kept);
+      proc_->setValue("band.beat", 0.0f);
+      proc_->setStateInformation(kept.getData(), int(kept.getSize()));
+      check(proc_->value("band.beat") == 5.0f, "the band's settings are saved with the state");
+      check(e->keyPressed(playKey), "band key");
+      check(run(100) && state() == 0, "the band stops");
+      e->showBand(false);
+    }
+
     // a user patch: save, find, reload from disk in a second bank, delete
     proc_->selectPatch(proc_->bank.find("Lady Writer"));
     proc_->setValue("amp.gain", 0.77f);
@@ -364,18 +472,22 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
 
   // For screenshots: run a few seconds of the test phrase through the rig so the scope, the
   // meters and the tuner have something to show.
-  void playDemo(bool singleNote) {
+  void playDemo(const std::string& what, bool withBand = false) {
     const double sr = 48000;
     const int block = 128;
     proc_->prepareToPlay(sr, block);
-    gx::Audio in = gx::phrase("mixed", sr, 3.2);
-    if (singleNote) in.l = gx::sine(110.4, 2.0, sr, 0.2f);     // an A string, a touch sharp
+    if (withBand) proc_->engine.command("band", 2);
+    const bool heard = proc_->engine.listenTap().listening();
+    gx::Audio in = gx::phrase(what, sr, heard ? 26.4 : 3.2);
+    if (what == "tuner") in.l = gx::sine(110.4, 2.0, sr, 0.2f);     // an A string, a touch sharp
     juce::AudioBuffer<float> buf(2, block);
     juce::MidiBuffer midi;
     for (size_t pos = 0; pos + size_t(block) <= in.l.size(); pos += size_t(block)) {
       buf.copyFrom(0, 0, in.l.data() + pos, block);
       buf.copyFrom(1, 0, in.l.data() + pos, block);
       proc_->processBlock(buf, midi);
+      // much faster than life: let the listener keep up
+      for (int k = 0; heard && proc_->engine.listenTap().waiting() > 16384 && k < 500; k++) juce::Thread::sleep(1);
     }
   }
 

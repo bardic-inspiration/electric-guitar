@@ -22,7 +22,7 @@ enum class Kind : unsigned char {
   Fx,     // an effect with a bypass switch
   Util,   // in the chain, always on (looper)
   Out,    // master stage
-  Aux,    // sums into the output after the master stage (metronome)
+  Aux,    // sums into the output after the master stage (metronome, band)
 };
 
 struct PresetDef {
@@ -37,7 +37,7 @@ struct ModuleInfo {
   bool defaultOn = false;
   bool stereo = false;            // false: processes the mono signal before the stereo stages
   bool tails = false;             // true: bypass only closes the module's send, so echoes ring out
-  int wide = 1;                   // panel columns the card takes
+  int wide = 1;                   // panel columns the card takes; 0: no card, it has a page
   std::vector<ParamDef> params;
   std::vector<PresetDef> presets;
 
@@ -75,6 +75,7 @@ struct Transport {
   float bpm = 120;
   int beats = 4;           // per bar
   int countBeats = 0;      // length of the count-in, fixed when the transport starts
+  double clickUntil = 1e300;   // the click keeps quiet from this beat on, count-in aside (the band sets it)
   double secondsPerBeat() const { return 60.0 / double(bpm); }
 };
 
@@ -84,7 +85,8 @@ struct Shared {
   double tickRate = 1500;      // control ticks per second
   Transport transport;
   float hostBpm = 0;           // > 0: a plugin host is dictating the tempo
-  bool startRequest = false;   // a module (the looper) asks the clock to start with its count-in
+  bool startRequest = false;   // a module (the looper, the band) asks the clock to start with its count-in
+  bool stopRequest = false;    // or to stop
   double looperSeconds = 120;  // loop memory to reserve
 };
 
@@ -111,7 +113,7 @@ class Module {
   virtual bool response(const float* /*p*/, const float* /*hz*/, float* /*db*/, int /*n*/, double /*fs*/) const { return false; }
   virtual bool transfer(const float* /*p*/, const float* /*x*/, float* /*y*/, int /*n*/) const { return false; }
 
-  std::array<std::atomic<float>, 8> meter{};
+  std::array<std::atomic<float>, 9> meter{};
 };
 
 using Factory = std::unique_ptr<Module> (*)();

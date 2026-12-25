@@ -13,10 +13,16 @@ add_library(gx_dsp STATIC
   json.cpp
   patches.cpp
   tuner.cpp
+  notes.cpp
+  chords.cpp
+  key.cpp
+  listener.cpp
   log.cpp
   analysis.cpp
   offline.cpp
   recorder.cpp
+  band/patterns.cpp
+  band/kits.cpp
   ${GX_MODULE_SOURCES}
   ${CMAKE_CURRENT_BINARY_DIR}/registry.gen.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/factory.gen.cpp)

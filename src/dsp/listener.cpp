@@ -8,6 +8,7 @@ namespace {
 constexpr double kPause = 3;                 // seconds: what comes after is a new start
 constexpr double kForget = 150;              // seconds of listening an event is kept
 constexpr size_t kMost = 96;
+constexpr double kBeat = 0.45;               // seconds: a chord shorter than this is not part of a progression
 
 enum class Side { Major, Minor, Open };
 Side side(Quality q) {
@@ -17,14 +18,14 @@ Side side(Quality q) {
     default: return Side::Major;
   }
 }
-// The same chord as far as a progression goes: C, C7 and Cadd9 are, C and Cm are not.
+double least(const Heard& h) { return h.kind == Heard::Kind::Chord ? 0.25 : h.kind == Heard::Kind::Pair ? 0.2 : 0.06; }
+}  // namespace
+
 bool alike(const Heard& a, const Heard& b) {
   if (a.kind != Heard::Kind::Chord || b.kind != Heard::Kind::Chord || a.root != b.root) return false;
   const Side x = side(a.quality), y = side(b.quality);
   return x == y || x == Side::Open || y == Side::Open;
 }
-double least(const Heard& h) { return h.kind == Heard::Kind::Chord ? 0.25 : h.kind == Heard::Kind::Pair ? 0.2 : 0.06; }
-}  // namespace
 
 void Listener::prepare(double sampleRate) {
   sr_ = sampleRate;
@@ -38,7 +39,7 @@ void Listener::clear() {
   chords_.reset();
   keys_.reset();
   events_.clear();
-  quiet_ = 10; usual_ = 0.3; first_ = true; stale_ = 0;
+  quiet_ = 10; unnamed_ = 0; usual_ = 0.3; first_ = true; stale_ = 0;
   s_ = {};
 }
 
@@ -69,8 +70,9 @@ void Listener::frame(const NoteFrame& f) {
     if (side(s_.now.quality) == Side::Minor) lift(s_.minors[size_t(s_.now.root)], 1.0);
   }
 
-  keys_.hear(s_.now, dt_);
-  remember();
+  keys_.hear(s_.now, chords_.present(), dt_);
+  if (s_.now.kind != Heard::Kind::Nothing) { remember(); unnamed_ = 0; }
+  else unnamed_ += dt_;
   keys_.decide(dt_);
   quiet_ = 0;
 
@@ -83,7 +85,8 @@ void Listener::remember() {
   const Heard& h = s_.now;
   if (quiet_ > kPause) first_ = true;
   Memory* last = events_.empty() ? nullptr : &events_.back();
-  const bool on = last && quiet_ < kPause && (h.same(last->what) || alike(h, last->what) || std::any_of(last->names.begin(), last->names.end(), [&](const auto& n) { return h.same(n.first); }));
+  const bool near = last && quiet_ < kPause && unnamed_ < 0.6;
+  const bool on = near && (h.same(last->what) || alike(h, last->what) || std::any_of(last->names.begin(), last->names.end(), [&](const auto& n) { return h.same(n.first); }));
   if (!on) {
     if (last && last->length < least(last->what)) events_.pop_back();      // a stumble on the way from one to the next
     else if (last && last->what.kind == Heard::Kind::Note) {               // melodies rest on the home note
@@ -91,9 +94,7 @@ void Listener::remember() {
       usual_ += 0.15 * (std::min(last->length, 1.0) - usual_);
     }
     last = events_.empty() ? nullptr : &events_.back();
-    if (last && quiet_ < kPause && (h.same(last->what) || alike(h, last->what))) {
-      // back to what was there before the stumble
-    } else {
+    if (!(last && near && (h.same(last->what) || alike(h, last->what)))) {         // else back to what was there before the stumble
       Memory e;
       e.what = h; e.at = s_.time; e.id = nextId_++;
       e.names.emplace_back(h, 0.0);
@@ -111,7 +112,7 @@ void Listener::remember() {
   last->what = std::max_element(last->names.begin(), last->names.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
 
   if (first_ && last->length > 0.6) { first_ = false; keys_.home(last->what, 2.0); }   // most playing starts at home
-  if (h.kind == Heard::Kind::Chord && before < 0.3 && last->length >= 0.3) {
+  if (h.kind == Heard::Kind::Chord && before < kBeat && last->length >= kBeat) {
     findLoop();
     if (events_.size() > 1) {                      // a seventh chord falling a fifth has come home (unless it is a blues)
       const Heard& from = events_[events_.size() - 2].what;
@@ -127,22 +128,30 @@ void Listener::findLoop() {
   for (const Memory& e : events_) if (e.what.kind == Heard::Kind::Chord) lengths.push_back(e.length);
   if (lengths.size() < 4) return;
   std::nth_element(lengths.begin(), lengths.begin() + long(lengths.size() / 2), lengths.end());
-  const double brief = 0.3 * lengths[lengths.size() / 2];
-  std::vector<const Heard*> seq;
+  const double brief = std::max(kBeat, 0.3 * lengths[lengths.size() / 2]);
+  std::vector<const Memory*> seq;
   for (const Memory& e : events_) {
     if (e.what.kind != Heard::Kind::Chord || (e.length < brief && &e != &events_.back())) continue;
-    if (!seq.empty() && alike(*seq.back(), e.what)) continue;
-    seq.push_back(&e.what);
+    if (!seq.empty() && alike(seq.back()->what, e.what)) continue;
+    seq.push_back(&e);
   }
   const int n = int(seq.size());
   for (int period = 2; period <= 8; period++) {
     int run = 0;
-    while (n - 1 - run - period >= 0 && alike(*seq[size_t(n - 1 - run)], *seq[size_t(n - 1 - run - period)])) run++;
+    while (n - 1 - run - period >= 0 && alike(seq[size_t(n - 1 - run)]->what, seq[size_t(n - 1 - run - period)]->what)) run++;
     if (run < period) continue;
     const int from = n - run - period, times = (run + period + period - 1) / period;
-    if (times > s_.loops || int(s_.loop.size()) != period) keys_.home(*seq[size_t(from)], 2.0);
+    double played = 0;                                // chords that turn up in a melody are not a progression
+    for (int i = from; i < n; i++) played += seq[size_t(i)]->length;
+    if (played < 0.6 * (s_.time - seq[size_t(from)]->at)) continue;
+    if (times > s_.loops || int(s_.loop.size()) != period) keys_.home(seq[size_t(from)]->what, 2.0);
     s_.loop.clear();
-    for (int i = 0; i < period; i++) s_.loop.push_back(*seq[size_t(from + i)]);
+    for (int i = 0; i < period; i++) {               // each chord by the name it had longest, over all rounds
+      const Memory* best = seq[size_t(from + i)];
+      for (int k = from + i; k < n; k += period) if (seq[size_t(k)]->length > best->length) best = seq[size_t(k)];
+      s_.loop.push_back(best->what);
+      s_.loop.back().bass = -1;
+    }
     s_.loops = times;
     s_.loopAt = (n - 1 - from) % period;
     stale_ = 0;

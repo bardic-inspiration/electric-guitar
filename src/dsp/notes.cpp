@@ -276,12 +276,12 @@ int NoteFinder::yin(int len) {
 bool NoteFinder::alone(int midi) const {
   const int n = midi - NoteFrame::kLow;
   if (n < 0 || n >= kN || x_[size_t(n)] < 0.2f) return false;
-  static constexpr int kOver[] = { 0, 12, 19, 24, 28, 31, 34, 36, 38, 40, 43 };
+  static constexpr int kOver[] = { 0, 12, 19, 24, 28, 31, 34, 36, 38 };       // from the tenth on they lie too close to tell
   float own = 0, all = 0;
   for (int m = 0; m < kN; m++) {
     const float v = x_[size_t(m)] * x_[size_t(m)];
     all += v;
-    if (std::find(std::begin(kOver), std::end(kOver), m - n) != std::end(kOver)) own += v;
+    if (m - n >= 40 || std::find(std::begin(kOver), std::end(kOver), m - n) != std::end(kOver)) own += v;
   }
   return own > 0.85f * all;
 }

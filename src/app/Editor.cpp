@@ -239,6 +239,7 @@ void Editor::timerCallback() {
     takesBtn_.setDot(proc_.takes.playing().isNotEmpty() ? 2 : 0);
     bandBtn_.setLit(band_.isVisible());
     listenBtn_.setLit(listen_.isVisible());
+    listenBtn_.setDot(listen_.on() ? 2 : 0);
     diagBtn_.setLit(diag_.isVisible());
     patch_.setLit(browser_.isVisible());
     juce::String status;

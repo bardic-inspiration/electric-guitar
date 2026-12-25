@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 #include "core/limiter.h"
+#include "listentap.h"
 #include "module.h"
 #include "recorder.h"
 
@@ -153,6 +154,8 @@ class Engine {
   // Takes: the signal leaving the IN module and the output after the limiter (mute does not silence
   // a take). prepare() ends a running one, because the sample rate may change.
   Recorder& recorder() { return recorder_; }
+  // The signal leaving the IN module again, for whoever listens to what is played (listener.h).
+  ListenTap& listenTap() { return listenTap_; }
 
  private:
   void segment(int n, bool tick);
@@ -184,6 +187,7 @@ class Engine {
   PerfStats perf_;
   LatencyProbe probe_;
   Recorder recorder_;
+  ListenTap listenTap_;
   bool recording_ = false;               // audio thread, for the current block
   float recDry_[kMaxCtrl] = {};
   double modNs_[kMaxSlots] = {};

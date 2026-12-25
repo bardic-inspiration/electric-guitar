@@ -4,6 +4,7 @@
 #pragma once
 #include <array>
 #include <string>
+#include <vector>
 #include "chords.h"
 
 namespace gx {
@@ -22,13 +23,15 @@ std::string spell(int pitchClass, const Key& key = {});
 std::string keyName(const Key& key);                                 // "E minor"
 std::string chordName(const Heard& chord, const Key& key = {});      // "F#m7", "D/F#"
 std::string roman(const Heard& chord, const Key& key);               // "bVII", "vi", "V7"
+std::vector<Heard> chordsIn(const Key& key);                         // the seven a rock song in this key draws on
 
 class KeyFinder {
  public:
   static constexpr double kMemory = 40;            // seconds of playing for evidence to fade to a third
   void reset();
   // `seconds` more of this. Long-held sounds count less and less.
-  void hear(const Heard& h, double seconds);
+  // present: probability per pitch class, used where no name was found.
+  void hear(const Heard& h, const std::array<float, 12>& present, double seconds);
   // A cue that this chord is home: it began the playing, or a repeated progression.
   void home(const Heard& chord, double weight);
   void decide(double seconds);                     // once per frame after hear()
@@ -38,13 +41,14 @@ class KeyFinder {
   float confidence() const { return p1_; }         // probability of key()
   float secondConfidence() const { return p2_; }
   float gathered() const { return gathered_; }     // 0..1: how much of the needed evidence there is
+  const std::array<double, 24>& odds() const { return odds_; }     // of every key, by Key::index(), decided or not
 
  private:
   double held_ = 0;
   Heard last_;
   std::array<double, 12> notes_{}, tones_{};       // from single notes; from chords
   std::array<std::array<double, 12>, 4> chords_{}; // major, minor, fifths, diminished
-  std::array<double, 24> home_{};
+  std::array<double, 24> home_{}, odds_{};
   Key key_, second_;
   float p1_ = 0, p2_ = 0, gathered_ = 0;
   double rival_ = 0;                               // how long another key has been ahead

@@ -27,7 +27,6 @@ constexpr double kMinorOn[2][12] = {
   { 0.33, 0.002, 0.015, 0.003, 0.003, 0.10, 0.003, 0.05, 0.003, 0.004, 0.008, 0.002 },
 };
 
-struct Spelling { const char* letters; };
 constexpr int kNatural[7] = { 0, 2, 4, 5, 7, 9, 11 };       // C D E F G A B
 constexpr const char* kTonics[2][12] = {
   { "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" },
@@ -55,8 +54,8 @@ std::string spell(int pitchClass, const Key& key) {
   const int pc = wrap(pitchClass);
   if (!key.known()) return plain[pc];
   // the letter follows from the scale degree, the accidental from the letter
-  static constexpr int degree[2][12] = { { 0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6 }, { 0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6 } };
-  const int up = wrap(pc - key.tonic), letter = (letterOf(kTonics[key.minor][key.tonic][0]) + degree[key.minor][up]) % 7;
+  static constexpr int degree[12] = { 0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6 };
+  const int letter = (letterOf(kTonics[key.minor][key.tonic][0]) + degree[wrap(pc - key.tonic)]) % 7;
   int acc = wrap(pc - kNatural[letter]);
   if (acc > 6) acc -= 12;
   const bool inKey = key.scale() >> pc & 1;
@@ -90,17 +89,31 @@ std::string roman(const Heard& h, const Key& key) {
   return s;
 }
 
+std::vector<Heard> chordsIn(const Key& key) {
+  static constexpr struct { int up; Quality q; } kSet[2][7] = {
+    { { 0, Quality::Maj }, { 2, Quality::Min }, { 4, Quality::Min }, { 5, Quality::Maj }, { 7, Quality::Maj }, { 9, Quality::Min }, { 10, Quality::Maj } },
+    { { 0, Quality::Min }, { 3, Quality::Maj }, { 5, Quality::Min }, { 7, Quality::Min }, { 7, Quality::Maj }, { 8, Quality::Maj }, { 10, Quality::Maj } },
+  };
+  std::vector<Heard> v;
+  if (key.known())
+    for (const auto& c : kSet[key.minor]) { Heard h; h.kind = Heard::Kind::Chord; h.root = (key.tonic + c.up) % 12; h.quality = c.q; h.confidence = 1; v.push_back(h); }
+  return v;
+}
+
 void KeyFinder::reset() { *this = KeyFinder(); }
 
-void KeyFinder::hear(const Heard& h, double seconds) {
-  if (h.kind == Heard::Kind::Nothing) return;
+void KeyFinder::hear(const Heard& h, const std::array<float, 12>& present, double seconds) {
   if (h.same(last_)) held_ += seconds; else { last_ = h; held_ = 0; }
   const double keep = std::exp(-seconds / kMemory), w = seconds * std::exp(-held_ / 1.5) * (h.kind == Heard::Kind::Pair ? 0.6 : 1.0);
   for (double& v : notes_) v *= keep;
   for (double& v : tones_) v *= keep;
   for (auto& q : chords_) for (double& v : q) v *= keep;
   for (double& v : home_) v *= keep;
-  if (h.kind == Heard::Kind::Chord) {
+  if (h.kind == Heard::Kind::Nothing) {
+    double sum = 0;
+    for (float p : present) sum += p > 0.5f ? double(p) : 0.0;
+    if (sum > 0) for (size_t i = 0; i < 12; i++) if (present[i] > 0.5f) tones_[i] += 0.5 * seconds * double(present[i]) / sum;
+  } else if (h.kind == Heard::Kind::Chord) {
     chords_[size_t(family(h.quality))][size_t(h.root)] += w;
     const unsigned m = h.tones();
     int n = 0;
@@ -122,25 +135,26 @@ void KeyFinder::home(const Heard& c, double weight) {
 }
 
 void KeyFinder::decide(double seconds) {
-  std::array<double, 24> s{};
-  double mass = 0;
+  std::array<double, 24>& s = odds_;
+  double mass = 0, proof = 0;               // seconds; the same with a melody's worth less than chords'
   int distinct = 0;
   for (int i = 0; i < 12; i++) {
     double q = notes_[size_t(i)] + 3 * tones_[size_t(i)];
-    for (const auto& c : chords_) mass += c[size_t(i)];
-    mass += notes_[size_t(i)];
+    mass += tones_[size_t(i)] + notes_[size_t(i)];
+    proof += tones_[size_t(i)] + 0.35 * notes_[size_t(i)];
     distinct += q > 0.35;
   }
+  const double enough = 0.5 * std::min(1.0, 8 / std::max(proof, 0.1));      // going round again adds no more proof
   for (int t = 0; t < 12; t++)
     for (int m = 0; m < 2; m++) {
-      double v = home_[size_t(t * 2 + m)];
+      double v = 0;
       for (int i = 0; i < 12; i++) {
         const int pc = (t + i) % 12;
         v += notes_[size_t(pc)] * std::log(kMelody[m][i] * 0.94 + 0.005) + 1.5 * tones_[size_t(pc)] * std::log(kHarmony[m][i] * 0.94 + 0.005);
         const double a = kMajorOn[m][i] * 0.94 + 0.005, b = kMinorOn[m][i] * 0.94 + 0.005;
         v += 0.7 * (chords_[0][size_t(pc)] * std::log(a) + chords_[1][size_t(pc)] * std::log(b) + chords_[2][size_t(pc)] * std::log(a + b) + chords_[3][size_t(pc)] * std::log(i == 11 || (m && i == 2) ? 0.02 : 0.005));
       }
-      s[size_t(t * 2 + m)] = 0.5 * v;
+      s[size_t(t * 2 + m)] = enough * v + 0.5 * home_[size_t(t * 2 + m)];
     }
   const double top = *std::max_element(s.begin(), s.end());
   double sum = 0;

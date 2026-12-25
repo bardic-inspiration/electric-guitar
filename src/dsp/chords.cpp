@@ -33,7 +33,7 @@ void ChordFinder::prepare(double frameRate) { rate_ = frameRate; reset(); }
 
 void ChordFinder::reset() {
   now_ = next_ = {};
-  nextFor_ = 0; sinceOnset_ = 1000;
+  nextFor_ = unsure_ = heldFor_ = 0; sinceOnset_ = 1000; low_ = 0;
   fading_ = true;
   present_.fill(0); bass_.fill(0);
   belief_.fill(1.0f / kStates);
@@ -41,7 +41,9 @@ void ChordFinder::reset() {
 
 const Heard& ChordFinder::update(const NoteFrame& f) {
   constexpr int kN = NoteFrame::kCount;
-  sinceOnset_ = f.onset ? 0 : sinceOnset_ + 1;
+  low_ = std::min(low_, f.level);
+  if (f.onset || f.level > low_ + 3) { sinceOnset_ = 0; low_ = f.level; }      // struck, or swelling
+  else sinceOnset_++;
   if (!f.sounding) {
     fading_ = true;
     present_.fill(0); bass_.fill(0);
@@ -52,7 +54,7 @@ const Heard& ChordFinder::update(const NoteFrame& f) {
 
   // Strengths, less what a lower note's overtones could account for.
   std::array<float, size_t(kN)> s = f.strength;
-  static constexpr struct { int up; float part; } kOver[] = { { 19, 0.45f }, { 28, 0.25f }, { 31, 0.2f }, { 34, 0.2f }, { 38, 0.18f }, { 40, 0.15f } };
+  static constexpr struct { int up; float part; } kOver[] = { { 19, 0.45f }, { 28, 0.8f }, { 31, 0.3f }, { 34, 0.3f }, { 38, 0.25f }, { 40, 0.3f } };
   for (const auto& o : kOver)
     for (int n = o.up; n < kN; n++) s[size_t(n)] -= o.part * f.strength[size_t(n - o.up)];
   std::array<float, 12> chroma{};
@@ -124,23 +126,32 @@ const Heard& ChordFinder::update(const NoteFrame& f) {
         if (lo < 0) lo = midi;
         else if (hi < 0 && pc(midi) != pc(lo)) hi = midi;
       }
-      if (hi >= 0) { h.kind = Heard::Kind::Pair; h.note = lo; h.second = hi; h.confidence = 0.5f; }
+      if (hi - lo > 2) { h.kind = Heard::Kind::Pair; h.note = lo; h.second = hi; h.confidence = 0.5f; }     // closer: a melody's notes overlapping
     }
   }
+
+  heldFor_++;
 
   // Hysteresis. A sound that only loses notes as it rings out keeps its name.
   if (h.kind != Heard::Kind::Nothing) {
     // a note picked out of the chord that is still ringing does not end it at once
-    const bool picked = h.kind == Heard::Kind::Note && now_.kind == Heard::Kind::Chord && !fading_ && (h.tones() & ~now_.tones()) == 0;
+    const bool picked = h.kind == Heard::Kind::Note && now_.kind == Heard::Kind::Chord && !fading_ && heldFor_ > int(0.2 * rate_) && (h.tones() & ~now_.tones()) == 0;
     const int wait = picked ? int(0.3 * rate_) : h.kind == Heard::Kind::Pair ? 5 : 2;
     if (h.same(next_)) nextFor_++; else { next_ = h; nextFor_ = 1; }
     const bool less = !fading_ && (h.tones() & ~now_.tones()) == 0 && sinceOnset_ > int(0.35 * rate_);
     if (h.same(now_)) { fading_ = false; now_.confidence = h.confidence; }
-    else if (nextFor_ >= wait && !less) { now_ = h; fading_ = false; }
-  } else nextFor_ = 0;
+    else if (nextFor_ >= wait && !less) { now_ = h; fading_ = false; heldFor_ = 0; }
+    unsure_ = 0;
+  } else {
+    nextFor_ = 0;
+    // no name fits, and notes sound that the last one does not have: say nothing
+    unsure_ = have & ~now_.tones() ? unsure_ + 1 : 0;
+    if (unsure_ > int(0.5 * rate_)) { now_ = {}; fading_ = false; }
+  }
   if (now_.kind == Heard::Kind::Chord && !fading_) {
     const int b = int(std::max_element(bass_.begin(), bass_.end()) - bass_.begin());
-    now_.bass = bass_[size_t(b)] > 0.7f && b != now_.root && (now_.tones() >> b & 1) ? b : bass_[size_t(b)] > 0.5f && b == now_.root ? -1 : now_.bass;
+    // slow to believe: at a change the bass moves before the name does
+    now_.bass = bass_[size_t(b)] > 0.9f && b != now_.root && (now_.tones() >> b & 1) ? b : bass_[size_t(b)] > 0.5f && b == now_.root ? -1 : now_.bass;
   }
   return now_;
 }

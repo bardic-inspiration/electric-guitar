@@ -40,7 +40,8 @@ class ChordFinder {
   static constexpr int kStates = 12 * kQualities + 1;    // the last: none of these
   double rate_ = 47;
   Heard now_, next_;
-  int nextFor_ = 0, sinceOnset_ = 1000;
+  int nextFor_ = 0, sinceOnset_ = 1000, unsure_ = 0, heldFor_ = 0;
+  float low_ = 0;                                        // dB, the quietest since the last stroke
   bool fading_ = true;
   std::array<float, 12> present_{};
   std::array<float, kStates> belief_{};

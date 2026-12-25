@@ -292,6 +292,7 @@ void Engine::segment(int n, bool tick) {
       m.process(wl_, r, n);
       if (inf.kind == Kind::In) {
         inRing_.push(wl_, n);
+        listenTap_.push(wl_, n);
         if (recording_) std::memcpy(recDry_, wl_, sizeof(float) * size_t(n));
       }
     } else {

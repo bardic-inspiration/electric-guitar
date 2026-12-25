@@ -372,6 +372,33 @@ TEST(band, starts_stops_and_mutes_without_clicks) {
   }
 }
 
+TEST(band, chords_change_on_the_bar) {
+  // the notes are read back from the sound: root eighths over I V vi IV in G
+  Engine e;
+  quietRig(e);
+  e.set("band.drumson", 0); e.set("band.bass", float(bassNamed("Root Eighths"))); e.set("band.key", 7); e.set("band.scale", 0); e.set("tempo.bpm", 120);
+  int pop = -1;
+  for (size_t i = 0; i < band::progressions().size(); i++) if (band::progressions()[i].name == "Pop") pop = int(i);
+  e.set("band.prog", float(pop));
+  e.command("band", 2);
+  const Audio y = run(e, 16.1);
+  static const int want[8] = { 31, 38, 28, 36, 31, 38, 28, 36 };     // G D E C, all on the lowest strings
+  for (int bar = 0; bar < 8; bar++)
+    for (double at : { 0.05, 1.55 }) {                     // the first and the last beat of the bar
+      const size_t from = size_t((bar * 2.0 + at) * 48000);
+      double best = -1, found = 0;
+      for (int midi = 26; midi <= 50; midi++) {
+        const double period = 48000 / (440 * std::pow(2.0, (midi - 69) / 12.0));
+        double s = 0, a = 0, b = 0;
+        for (size_t i = 0; i < 6000; i++) { const double p = double(y.l[from + i]), q = double(y.l[from + i + size_t(period + 0.5)]); s += p * q; a += p * p; b += q * q; }
+        const double m = s / std::sqrt(a * b + 1e-12) - 0.0005 * midi;
+        if (m > best + 0.02) { best = m; found = midi; }
+      }
+      const int octaves = int(std::abs(found - want[bar])) % 12;
+      CHECK_MSG(octaves == 0, "bar %d plays %d, want %d", bar + 1, int(found), want[bar]);
+    }
+}
+
 TEST(band, bass_is_in_tune) {
   const double sr = 48000;
   for (int tone = 0; tone < band::kTones; tone++)

@@ -65,7 +65,7 @@ class BandPage : public juce::Component {
   juce::OwnedArray<Knob> knobs_;                // tempo, count, fills, click; drums level, kit; bass level, tone
   juce::Rectangle<int> drumHead_, bassHead_;
   float bpmNext_ = 0;                           // a style's tempo, waiting for the bar line with the rest of it
-  int bar_ = -1;
+  float pos_ = 0;                               // in the bar, when last seen
   bool wasMinor_ = false;
 };
 

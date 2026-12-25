@@ -34,6 +34,11 @@ template <class V> std::vector<std::string> names(const V& all) {
   return v;
 }
 
+template <class V> int indexOf(const V& all, const char* name) {
+  for (size_t i = 0; i < all.size(); i++) if (all[i].name == name) return int(i);
+  return 0;
+}
+
 uint32_t mix(uint32_t a, uint32_t b, uint32_t c) {         // position -> seed
   uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA6Bu ^ (c + 0x165667B1u) * 0xC2B2AE35u;
   h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
@@ -53,9 +58,9 @@ class Band final : public Module {
       m.params = {
         pOpt("key", "Key", { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 9),
         pOpt("scale", "Scale", { "MAJOR", "MINOR" }, 1),
-        pOpt("beat", "Beat", names(beats()), 6),
-        pOpt("bass", "Bassline", names(basses()), 9),
-        pOpt("prog", "Chords", names(progressions()), 3),
+        pOpt("beat", "Beat", names(beats()), indexOf(beats(), "Straight Rock")),
+        pOpt("bass", "Bassline", names(basses()), indexOf(basses(), "Root Eighths")),
+        pOpt("prog", "Chords", names(progressions()), indexOf(progressions(), "Pop")),
         pOpt("kit", "Kit", kits, 0),
         pOpt("tone", "Tone", tones, 0),
         pLin("drumlevel", "Drums", -40, 6, 0, Unit::dB, 0.5f).f(level).l([](const float*) { return "Level"; }),
@@ -133,7 +138,7 @@ class Band final : public Module {
 
   void process(float* l, float* r, int n) override {
     if (idle_) return;
-    float dl[kMaxCtrl], dr[kMaxCtrl], send[kMaxCtrl], low[kMaxCtrl];
+    float dl[kChunk], dr[kChunk], send[kChunk], low[kChunk];
     int at = 0;
     while (at < n) {
       while (queued_ > 0 && queue_[0].due <= now_) { play(queue_[0]); std::copy(queue_ + 1, queue_ + queued_, queue_); queued_--; }
@@ -158,7 +163,7 @@ class Band final : public Module {
   }
 
  private:
-  static constexpr int kMaxCtrl = 128, kVoices = 28, kQueue = 96;
+  static constexpr int kChunk = 128, kVoices = 28, kQueue = 96;
   struct Event { int64_t due; int8_t what; int8_t inst; float vel; int8_t midi; char join; bool dead; uint32_t seed; };
   enum { kDrum, kLow, kLowOff };
   struct Sounding { int beat, bass, prog, key; bool minor; };

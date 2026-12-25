@@ -11,7 +11,7 @@ namespace {
 constexpr int kPad = 8, kSeam = 3, kBar = 44, kLcdH = 172, kFace = kBar + kLcdH + 8, kFoot = 22;
 int gEditors = 0;     // message thread only
 // key, what it does; the first two are the standalone app's
-const char* kKeys[][2] = { { "Space", "loop" }, { "Enter", "stop" }, { "Tab", "scene" }, { "\xe2\x86\x90 \xe2\x86\x92", "patch" }, { "1-9", "pick" }, { "P", "patches" }, { "G", "band" }, { "L", "listen" },
+const char* kKeys[][2] = { { "Space", "loop" }, { "Enter", "stop" }, { "Tab", "scene" }, { "\xe2\x86\x90 \xe2\x86\x92", "patch" }, { "1-9", "pick" }, { "P", "patches" }, { "G", "band" }, { "Shift+G", "play it" }, { "L", "listen" },
                            { "R", "record" }, { "T", "tuner" }, { "M", "mute" }, { "K", "click" }, { ".", "tap" }, { "D", "diag" } };
 }
 

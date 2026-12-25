@@ -1,6 +1,7 @@
 #include "patterns.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -107,7 +108,7 @@ const BassRow kBasses[] = {
   { "Drone", 3, Pick, 28, false, 2, "1:2_ 1:2_? 1:2_ 1:2_? 1:2_ 1:2_? 1:2_ 1:2_?", nullptr },
   { "Dub Roots", 3, Flats, 28, false, 8, "1:3 r:1 1:2 3:2 5:3 r:1 3:2 1:2?  1:3 r:3 5-:2 7-:3 r:1 1:3 r:1", nullptr },
   { "Slow Blues", 4, Finger, 28, true, 7, "1:4 3:4 5:4 6:2 5:2?  1:4 3:4 5:4 6:2 a:2", "1:4 3:4 5:4 7:2 5:2?  1:4 3:4 5:4 4:2 a:2" },
-  { "Dub Soul", 4, Flats, 33, false, 12, "1:4 r:2 5:1? 7:1 ~1+:3 r:1 7:2 5:2  1:3 r:3 3:1? ^4:1 5:3 r:1 3:2 a:2?", nullptr },
+  { "Dub Soul", 4, Flats, 33, false, 12, "1:4 r:3 7:1? ~1+:4 r:2 5:2  1:3 r:3 3:1? ^4:1 5:4 r:2 a:2?", nullptr },
   { "Late Night", 4, Finger, 28, true, 9, "1:3 r:1 x:1? r:1 5-:1 1:3 r:1 1:1? 3:2 5:2  1:3 r:2 x:1? 7-:1 1:3 r:2 1:1? 5-:2 a:1", nullptr },
   { "Walking", 5, Finger, 28, true, 3, "1:4 3:4 5:4 6:4  7:4 6:4 5:4 a:4", "1:4 2:4 3:4 5:4  7:4 5:4 3:4 a:4" },
   { "Boogie", 5, Finger, 28, true, 2, "1:2 1:2? 3:2 3:2? 5:2 5:2? 6:2 5:2?  1:2 1:2? 3:2 3:2? 5:2 6:2? 5:2 a:2", "1:2 1:2? 3:2 3:2? 5:2 5:2? 7:2 5:2?  1:2 1:2? 3:2 3:2? 5:2 7:2? 5:2 a:2" },

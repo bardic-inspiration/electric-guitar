@@ -6,9 +6,10 @@ namespace gxapp {
 namespace band = gx::band;
 
 namespace {
-template <class V> std::vector<PickGrid::Item> named(const V& all, bool side) {
+constexpr int kGap = 3;                          // between neighbouring keys, as between the plates
+std::vector<PickGrid::Item> bassItems() {
   std::vector<PickGrid::Item> v;
-  for (const auto& x : all) v.push_back({ S(x.name), side ? juce::String(x.energy) : juce::String(), x.energy });
+  for (const auto& b : band::basses()) v.push_back({ S(b.name), {}, b.energy });
   return v;
 }
 std::vector<PickGrid::Item> beatItems() {
@@ -23,7 +24,7 @@ std::vector<PickGrid::Item> styleItems() {
 }
 std::vector<PickGrid::Item> chordItems(bool minor) {
   std::vector<PickGrid::Item> v;
-  for (const auto& p : band::progressions()) v.push_back({ p.bars(minor) > 4 ? S(p.name) : S(minor ? p.minor : p.major).replace("b", juce::String::fromUTF8("\xe2\x99\xad")), {}, 0 });
+  for (const auto& p : band::progressions()) v.push_back({ p.bars(minor) > 4 ? S(p.name) : S(minor ? p.minor : p.major).replace("b", juce::String::fromUTF8("\xe2\x99\xad")).replace("o", juce::String::fromUTF8("\xc2\xb0")).replace(" ", "  "), {}, 0 });
   return v;
 }
 }  // namespace
@@ -33,7 +34,7 @@ std::vector<PickGrid::Item> chordItems(bool minor) {
 juce::Rectangle<float> PickGrid::box(int i) const {
   const int n = int(items_.size()), rows = (n + cols_ - 1) / cols_;
   const int col = down_ ? i / rows : i % cols_, row = down_ ? i % rows : i / cols_;
-  const float gap = 4, w = (float(getWidth()) + gap) / float(cols_), h = (float(getHeight()) + gap) / float(rows);
+  const float gap = float(kGap), w = (float(getWidth()) + gap) / float(cols_), h = (float(getHeight()) + gap) / float(rows);
   return { float(col) * w, float(row) * h, w - gap, h - gap };
 }
 
@@ -57,23 +58,26 @@ void PickGrid::paint(juce::Graphics& g) {
   for (int i = 0; i < int(items_.size()); i++) {
     const Item& it = items_[size_t(i)];
     const auto b = box(i).reduced(0.5f);
-    const bool on = i == chosen_ && (sounding_ < 0 || sounding_ == i), next = i == chosen_ && !on, leaving = i == sounding_ && !on;
-    g.setColour(on ? p.ink : p.face);
-    g.fillRoundedRectangle(b, 4);
-    g.setColour(next ? p.accent : on || leaving || i == hover_ ? p.ink : p.line2);
-    g.drawRoundedRectangle(b, 4, next ? 1.5f : 1.0f);
-    const juce::Colour ink = on ? p.panel : p.ink, soft = on ? p.panel.withAlpha(0.65f) : p.ink2;
-    auto in = b.reduced(down_ ? 8.0f : 2.0f, 0);
-    if (it.energy > 0) {                        // a level bar: how hard it hits
-      auto bar = in.removeFromLeft(26).withSizeKeepingCentre(26, 8);
-      for (int k = 0; k < 5; k++) {
-        const float h = 2.5f + 1.35f * float(k);
-        g.setColour(k * 2 < it.energy ? (on ? p.panel : p.accent) : soft.withMultipliedAlpha(0.3f));
-        g.fillRect(bar.getX() + float(k) * 4.4f, bar.getBottom() - h, 3.0f, h);
-      }
+    if (!touches(g, b)) continue;
+    const bool live = i == sounding_, on = i == chosen_ && (sounding_ < 0 || live), next = i == chosen_ && !on;
+    g.setColour(on ? p.sel : i == hover_ ? p.key.interpolatedWith(p.ink, 0.12f) : p.key);
+    g.fillRoundedRectangle(b, kKeyR);
+    g.setColour(next ? p.sel : p.line2);
+    g.drawRoundedRectangle(b.reduced(next ? 0.5f : 0.0f), kKeyR, next ? 2.0f : 1.0f);
+    const juce::Colour ink = on ? p.onSel : p.ink, soft = on ? p.onSel.withAlpha(0.75f) : p.ink2;
+    auto in = b.reduced(down_ ? 9.0f : 3.0f, 0);
+    if (it.energy > 0) {                        // how hard it hits; the lamp stands in for it while it plays
+      auto bar = in.removeFromLeft(28).withSizeKeepingCentre(28, 9);
+      if (live) drawLamp(g, juce::Rectangle<float>(4, 13).withCentre({ bar.getX() + 8, bar.getCentreY() }), true, on ? p.onSel : p.lamp);
+      else
+        for (int k = 0; k < 5; k++) {
+          const float h = 3.0f + 1.5f * float(k);
+          g.setColour(k * 2 < it.energy ? soft : soft.withMultipliedAlpha(0.28f));
+          g.fillRect(bar.getX() + float(k) * 4.0f, bar.getBottom() - h, 2.5f, h);
+        }
     }
-    if (it.side.isNotEmpty()) drawText(g, it.side, in.removeFromRight(24), juce::Justification::centredRight, soft, mono(8.5f));
-    drawText(g, it.name, in, it.energy > 0 ? juce::Justification::centredLeft : juce::Justification::centred, ink, mono(px_, on, 0.01f));
+    if (it.side.isNotEmpty()) drawText(g, it.side, in.removeFromRight(24), juce::Justification::centredRight, soft, mono(10.0f));
+    drawText(g, it.name, in, it.energy > 0 ? juce::Justification::centredLeft : juce::Justification::centred, ink, mono(px_, on));
   }
 }
 
@@ -93,8 +97,7 @@ void BandDisplay::refresh(bool visible) {
 void BandDisplay::paint(juce::Graphics& g) {
   const auto& p = pal();
   auto r = getLocalBounds().toFloat();
-  g.setColour(p.lcd);
-  g.fillRoundedRectangle(r, 9);
+  drawWell(g, r, p.lcd, kPlateR);
   r = r.reduced(14, 10);
 
   const auto pick = [this](const char* id, int n) { return juce::jlimit(0, n - 1, int(std::lround(proc_.value(id)))); };
@@ -112,13 +115,13 @@ void BandDisplay::paint(juce::Graphics& g) {
 
   // what is on
   auto top = r.removeFromTop(13);
-  drawLabel(g, S(beat.name) + "   +   " + S(bass.name), top, juce::Justification::centredLeft, p.lcdInk, 9.5f, 0.12f, true);
+  drawLabel(g, S(beat.name) + "   +   " + S(bass.name), top, juce::Justification::centredLeft, p.lcdInk, 11.0f, 0.10f, true);
   const juce::String right = count && meter(1) < 0 ? "count " + juce::String(int(std::ceil(-double(meter(1))))) : count ? juce::String("next bar") : going && meter(7) > 0.5f ? juce::String("fill") : juce::String();
   const juce::String tempo = juce::String(juce::roundToInt(state > 0 ? meter(6) : proc_.value("tempo.bpm"))) + " bpm";
-  drawLabel(g, tempo, top, juce::Justification::centredRight, p.lcdInk2, 9.0f, 0.1f);
-  drawLabel(g, right, top.withTrimmedRight(76), juce::Justification::centredRight, p.accent, 9.0f, 0.12f, true);
+  drawLabel(g, tempo, top, juce::Justification::centredRight, p.lcdInk2, 10.5f, 0.06f);
+  drawLabel(g, right, top.withTrimmedRight(70), juce::Justification::centredRight, p.lamp, 10.5f, 0.10f, true);
 
-  // the chords, a box per bar
+  // the chords: a line under each fills as its bar goes by
   r.removeFromTop(7);
   auto row = r.removeFromTop(27);
   const auto& ch = prog.chords[minor ? 1 : 0];
@@ -127,12 +130,14 @@ void BandDisplay::paint(juce::Graphics& g) {
   for (int b = 0; b < bars; b++) {
     const auto box = row.withX(row.getX() + cw * float(b)).withWidth(cw - 4);
     const bool on = state == 2 && progBar % bars == b;
-    g.setColour(on ? p.accent : p.lcd2);
-    g.fillRoundedRectangle(box, 4);
+    const auto line = box.withTop(box.getBottom() - 3);
+    g.setColour(p.lcd3.withAlpha(0.45f));
+    g.fillRoundedRectangle(line, 1.5f);
+    if (on) { g.setColour(p.lamp); g.fillRoundedRectangle(line.withWidth(juce::jmax(3.0f, line.getWidth() * pos / float(beatsPerBar))), 1.5f); }
     const band::Chord &a = ch[size_t(b) * 2], &c = ch[size_t(b) * 2 + 1];
     juce::String text = S(band::chordName(key, minor, a));
     if (a.root != c.root) text << " " << S(band::chordName(key, minor, c));
-    drawText(g, text, box, juce::Justification::centred, on ? juce::Colours::white : p.lcdInk, mono(bars > 8 ? 11.0f : 13.0f, true));
+    drawText(g, text, box.withTrimmedBottom(5), juce::Justification::centredLeft, on ? p.lamp : p.lcdInk, mono(bars > 8 ? 14.0f : 17.0f, true));
   }
 
   // two bars of the pattern
@@ -142,13 +147,13 @@ void BandDisplay::paint(juce::Graphics& g) {
   const float sw = r.getWidth() / float(steps), bassH = 34, laneH = (r.getHeight() - bassH) / 3;
   static const char* const lane[] = { "Cym", "Snare", "Kick", "Bass" };
   for (int k = 0; k < 4; k++)
-    drawLabel(g, lane[k], { labels.getX(), r.getY() + laneH * float(k), 42, k < 3 ? laneH : bassH }, juce::Justification::centredLeft, p.lcdInk2, 8.0f, 0.08f);
+    drawLabel(g, lane[k], { labels.getX(), r.getY() + laneH * float(k), 42, k < 3 ? laneH : bassH }, juce::Justification::centredLeft, p.lcdInk2, 9.5f, 0.06f);
   for (int s = 0; s <= steps; s += 4) {
     g.setColour(p.lcd3.withAlpha(s % (beatsPerBar * 4) == 0 ? 0.95f : 0.45f));
     g.fillRect(r.getX() + sw * float(s) - (s == steps ? 1.0f : 0.0f), r.getY(), 1.0f, r.getHeight());
   }
   const float head = pos >= 0 ? (float(here * beatsPerBar) + pos) * 4 : -10.0f;
-  if (pos >= 0) { g.setColour(p.accent.withAlpha(0.20f)); g.fillRect(r.getX() + sw * std::floor(head), r.getY(), sw, r.getHeight()); }
+  if (pos >= 0) { g.setColour(p.lamp.withAlpha(0.22f)); g.fillRect(r.getX() + sw * std::floor(head), r.getY(), sw, r.getHeight()); }
 
   for (int b = 0; b < 2; b++) {
     for (int q = 0; q < beatsPerBar; q++) {
@@ -161,7 +166,7 @@ void BandDisplay::paint(juce::Graphics& g) {
         const float x = r.getX() + sw * (float(column) + h.at - 4.0f * float(pb)), hh = (laneH - 5) * (0.25f + 0.75f * float(h.vel) / 9);
         const float y = r.getY() + laneH * (low ? 3.0f : snare ? 2.0f : 1.0f) - 2;
         const float age = head - (float(column) + h.at - 4.0f * float(pb));
-        g.setColour(age >= 0 && age < 1.6f ? p.accent : p.lcdInk.withAlpha(0.35f + 0.65f * float(h.vel) / 9));
+        g.setColour(age >= 0 && age < 1.6f ? p.lamp : p.lcdInk.withAlpha(0.35f + 0.65f * float(h.vel) / 9));
         g.fillRoundedRectangle(x + 2, y - hh, juce::jmin(7.0f, sw - 3), hh, 1.5f);
       }
       const auto& line = bass.in(minor);
@@ -173,7 +178,7 @@ void BandDisplay::paint(juce::Graphics& g) {
         const int midi = band::noteFor(bass, n, key, minor, now, next);
         const float at = float(column) + n.at - 4.0f * float(lb), x = r.getX() + sw * at;
         const float w = juce::jmin(sw * n.len, r.getRight() - x) - 2, y = r.getBottom() - 6 - (bassH - 11) * float(midi - band::kLowest) / float(band::kHighest - band::kLowest);
-        g.setColour(n.kind == 'x' ? p.lcdInk2 : head >= at && head < at + n.len ? p.accent : p.lcdInk.withAlpha(0.45f + 0.55f * float(n.vel) / 9));
+        g.setColour(n.kind == 'x' ? p.lcdInk2 : head >= at && head < at + n.len ? p.lamp : p.lcdInk.withAlpha(0.45f + 0.55f * float(n.vel) / 9));
         g.fillRoundedRectangle(x + 2, y, n.kind == 'x' ? 4.0f : juce::jmax(4.0f, w), 4, 2);
       }
     }
@@ -183,10 +188,11 @@ void BandDisplay::paint(juce::Graphics& g) {
 // ------------------------------------------------------------------------------------------- page
 
 BandPage::BandPage(Processor& p)
-    : proc_(p), slot_(p.engine.slotIndex("band")), display_(p), styles_(styleItems(), 11, false, 9.5f), beats_(beatItems(), 3, true, 10.0f),
-      basses_(named(band::basses(), false), 3, true, 10.0f), chords_(chordItems(false), 7, false, 9.0f) {
+    : proc_(p), slot_(p.engine.slotIndex("band")), display_(p), styles_(styleItems(), 11, false, 11.5f), beats_(beatItems(), 3, true, 12.0f),
+      basses_(bassItems(), 3, true, 12.0f), chords_(chordItems(false), 7, false, 11.5f) {
   for (juce::Component* c : std::initializer_list<juce::Component*>{ &display_, &play_, &tap_, &drumsOn_, &bassOn_, &major_, &minor_, &styles_, &beats_, &basses_, &chords_ }) addAndMakeVisible(c);
-  play_.px = 15;
+  play_.px = 17;
+  tap_.px = drumsOn_.px = bassOn_.px = major_.px = minor_.px = 11;
   play_.setAccent(true);
   play_.setTooltip("Play or stop, with the metronome's count-in  [Shift+G]");
   play_.onClick = [this] { toggle(); };
@@ -201,7 +207,8 @@ BandPage::BandPage(Processor& p)
   const auto& keyDef = *p.engine.param(p.engine.paramIndex("band.key")).def;
   for (int k = 0; k < 12; k++) {
     auto* b = keys_.add(new Btn(S(keyDef.opts[size_t(k)])));
-    b->px = 11;
+    b->px = 12.5f;
+    b->joinL = k > 0; b->joinR = k < 11;
     b->onClick = [this, k] { proc_.setValue("band.key", float(k)); };
     addAndMakeVisible(b);
   }
@@ -230,7 +237,8 @@ void BandPage::pickStyle(int i) {
   proc_.setValue("band.prog", float(s.prog));
   proc_.setValue("band.kit", 0);
   proc_.setValue("band.tone", 0);
-  if (playing()) { bpmNext_ = s.bpm; bar_ = -1; }           // the tempo changes with the beat, on the bar line
+  const auto& m = proc_.engine.module(slot_).meter;
+  if (m[0].load() > 1.5f) { bpmNext_ = s.bpm; pos_ = m[1].load(); }      // the tempo changes with the beat, on the bar line
   else { bpmNext_ = 0; proc_.setValue("tempo.bpm", s.bpm); }
 }
 
@@ -238,9 +246,9 @@ void BandPage::refresh() {
   const auto& m = proc_.engine.module(slot_).meter;
   const auto get = [&m](int k) { return int(m[size_t(k)].load(std::memory_order_relaxed)); };
   if (bpmNext_ > 0) {
-    const int bar = get(2);
-    if (!playing() || (bar_ >= 0 && bar != bar_) || get(3) < 0) { proc_.setValue("tempo.bpm", bpmNext_); bpmNext_ = 0; }
-    bar_ = bar;
+    const float pos = m[1].load();
+    if (get(0) != 2 || pos < pos_) { proc_.setValue("tempo.bpm", bpmNext_); bpmNext_ = 0; }
+    pos_ = pos;
   }
   display_.refresh(isVisible());
   if (!isVisible()) return;
@@ -266,46 +274,47 @@ void BandPage::refresh() {
 }
 
 void BandPage::resized() {
-  auto r = getLocalBounds().reduced(14, 12);
-  auto top = r.removeFromTop(172);
-  auto left = top.removeFromLeft(176);
-  play_.setBounds(left.removeFromTop(56));
-  left.removeFromTop(8);
+  auto r = getLocalBounds().reduced(14, 13);
+  auto top = r.removeFromTop(170);
+  auto left = top.removeFromLeft(184);
+  play_.setBounds(left.removeFromTop(54));
+  left.removeFromTop(9);
   auto knobs = left.removeFromTop(74);
-  for (int k = 0; k < 4; k++) knobs_[k]->setBounds(knobs.removeFromLeft(44));
-  left.removeFromTop(6);
-  tap_.setBounds(left.withHeight(28));
+  for (int k = 0; k < 4; k++) knobs_[k]->setBounds(knobs.removeFromLeft(46));
+  left.removeFromTop(5);
+  tap_.setBounds(left);
   top.removeFromLeft(14);
   display_.setBounds(top);
+  r.removeFromTop(13);
+  styles_.setBounds(r.removeFromTop(57));
+  r.removeFromTop(13);
 
-  r.removeFromTop(12);
-  styles_.setBounds(r.removeFromTop(56));
-  r.removeFromTop(14);
-
-  auto foot = r.removeFromBottom(62);
-  auto keyRow = foot.removeFromLeft(foot.getWidth() / 2 - 8);
-  foot.removeFromLeft(16);
+  auto foot = r.removeFromBottom(57);
+  auto keyRow = foot.removeFromLeft(foot.getWidth() / 2 - 12);
+  foot.removeFromLeft(24);
   chords_.setBounds(foot);
-  auto modes = keyRow.removeFromRight(72);
-  major_.setBounds(modes.removeFromTop(29));
-  modes.removeFromTop(4);
+  auto modes = keyRow.removeFromRight(76);
+  major_.setBounds(modes.removeFromTop(27));
+  modes.removeFromTop(kGap);
   minor_.setBounds(modes);
-  keyRow.removeFromRight(10);
-  const float kw = (float(keyRow.getWidth()) + 4) / 12.0f;
-  for (int k = 0; k < 12; k++)
-    keys_[k]->setBounds(juce::Rectangle<float>(float(keyRow.getX()) + kw * float(k), float(keyRow.getY()), kw - 4, float(keyRow.getHeight())).toNearestInt());
-  r.removeFromBottom(14);
+  keyRow.removeFromRight(8);
+  const float kw = float(keyRow.getWidth()) / 12.0f;
+  for (int k = 0; k < 12; k++) {
+    const int x0 = keyRow.getX() + juce::roundToInt(kw * float(k)), x1 = keyRow.getX() + juce::roundToInt(kw * float(k + 1));
+    keys_[k]->setBounds(x0, keyRow.getY(), x1 - x0, keyRow.getHeight());
+  }
+  r.removeFromBottom(13);
 
-  auto drums = r.removeFromLeft(r.getWidth() / 2 - 8);
-  r.removeFromLeft(16);
+  auto drums = r.removeFromLeft(r.getWidth() / 2 - 12);
+  r.removeFromLeft(24);
   const auto half = [this](juce::Rectangle<int> a, Btn& on, PickGrid& list, int knob, juce::Rectangle<int>& head) {
     auto side = a.removeFromLeft(72);
-    on.setBounds(side.removeFromTop(26));
-    side.removeFromTop(14);
+    on.setBounds(side.removeFromTop(27));
+    side.removeFromTop(16);
     knobs_[knob]->setBounds(side.removeFromTop(74));
-    side.removeFromTop(10);
+    side.removeFromTop(12);
     knobs_[knob + 1]->setBounds(side.removeFromTop(74));
-    a.removeFromLeft(12);
+    a.removeFromLeft(14);
     head = a.removeFromTop(16);
     list.setBounds(a);
   };
@@ -317,11 +326,10 @@ void BandPage::paint(juce::Graphics& g) {
   const auto& p = pal();
   drawSheet(g, getLocalBounds());
   for (const auto& h : { drumHead_, bassHead_ }) {          // the lists run from gentle to punchy
-    const auto a = h.toFloat().withTrimmedBottom(4);
-    drawLabel(g, "Gentle", a, juce::Justification::centredLeft, p.ink2, 8.0f, 0.14f);
-    drawLabel(g, "Punchy", a, juce::Justification::centredRight, p.ink2, 8.0f, 0.14f);
-    g.setColour(p.line2);
-    g.fillRect(a.getX() + 50, a.getCentreY(), a.getWidth() - 100, 1.0f);
+    const auto a = h.toFloat().withTrimmedBottom(5);
+    drawLabel(g, "Gentle", a, juce::Justification::centredLeft, p.ink2, 9.5f, 0.12f);
+    drawLabel(g, "Punchy", a, juce::Justification::centredRight, p.ink2, 9.5f, 0.12f);
+    drawSeam(g, { a.getX() + 48, a.getCentreY() - 1, a.getWidth() - 96, 2 });
   }
 }
 

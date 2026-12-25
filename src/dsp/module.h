@@ -22,7 +22,7 @@ enum class Kind : unsigned char {
   Fx,     // an effect with a bypass switch
   Util,   // in the chain, always on (looper)
   Out,    // master stage
-  Aux,    // sums into the output after the master stage (metronome)
+  Aux,    // sums into the output after the master stage (metronome, band)
 };
 
 struct PresetDef {
@@ -37,7 +37,7 @@ struct ModuleInfo {
   bool defaultOn = false;
   bool stereo = false;            // false: processes the mono signal before the stereo stages
   bool tails = false;             // true: bypass only closes the module's send, so echoes ring out
-  int wide = 1;                   // panel columns the card takes
+  int wide = 1;                   // panel columns the card takes; 0: no card, it has a page
   std::vector<ParamDef> params;
   std::vector<PresetDef> presets;
 

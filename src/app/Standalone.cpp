@@ -377,6 +377,28 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
       takes.setFolder(real);
     }
 
+    // the band: play it, change patch and beat under it, stop
+    {
+      const int band = proc_->engine.slotIndex("band");
+      const auto state = [&] { return int(proc_->engine.module(band).meter[0].load()); };
+      const juce::KeyPress playKey('g', juce::ModifierKeys::shiftModifier, 'G');
+      e->showBand(true);
+      check(e->keyPressed(playKey), "band key");
+      check(run(1500) && state() == 2, "the band plays after the count-in");
+      proc_->setValue("band.beat", 5.0f);
+      proc_->selectPatch(3);
+      check(run(1500) && state() == 2 && proc_->value("band.beat") == 5.0f, "the band plays on through a patch change");
+      check(paint(), "paint band");
+      juce::MemoryBlock kept;
+      proc_->getStateInformation(kept);
+      proc_->setValue("band.beat", 0.0f);
+      proc_->setStateInformation(kept.getData(), int(kept.getSize()));
+      check(proc_->value("band.beat") == 5.0f, "the band's settings are saved with the state");
+      check(e->keyPressed(playKey), "band key");
+      check(run(100) && state() == 0, "the band stops");
+      e->showBand(false);
+    }
+
     // a user patch: save, find, reload from disk in a second bank, delete
     proc_->selectPatch(proc_->bank.find("Lady Writer"));
     proc_->setValue("amp.gain", 0.77f);

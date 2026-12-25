@@ -3,7 +3,7 @@
 // the loopback latency probe).
 //
 //   in 1/2 -> [IN] -> mono effects ... -> stereo effects ... -> [LOOPER] -> [OUT] -+-> limiter -> mute -> out
-//                                                             metronome (aux) ----+
+//                                                       metronome, band (aux) ----+
 //
 // Threads. process() is the audio thread: it never allocates, locks, logs or touches files.
 // Everything else may be called from any other thread: parameters and telemetry are atomics and

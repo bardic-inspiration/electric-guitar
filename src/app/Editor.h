@@ -45,10 +45,11 @@ class Editor : public juce::AudioProcessorEditor, private juce::Timer, private j
   Diagnostics diag_;
   BandPage band_;
   ListenPage listen_;
-  Btn prev_{ juce::String::fromUTF8("\xe2\x80\xb9") }, next_{ juce::String::fromUTF8("\xe2\x80\xba") }, patch_, sceneA_{ "A" }, sceneB_{ "B" }, save_{ "Save" };
+  Btn prev_, next_, patch_, sceneA_{ "A" }, sceneB_{ "B" }, save_{ "Save" };
   Btn rec_{ "Rec" }, takesBtn_{ "Takes" }, bandBtn_{ "Band" }, listenBtn_{ "Listen" };
-  Btn tuner_{ "Tuner" }, mute_{ "Mute" }, audio_{ "Audio" }, power_{ "PWR" }, diagBtn_{ "Diag" }, theme_{ juce::String::fromUTF8("\xe2\x97\x90") };
+  Btn tuner_{ "Tuner" }, mute_{ "Mute" }, audio_{ "Audio" }, power_{ "PWR" }, diagBtn_{ "Diag" }, theme_;
   juce::Rectangle<int> grid_;
+  std::vector<int> seams_;                      // between the toolbar's groups
   int tick_ = 0;
   juce::String status_;
 };

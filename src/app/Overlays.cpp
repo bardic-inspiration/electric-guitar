@@ -4,13 +4,17 @@
 
 namespace gxapp {
 
-void drawSheet(juce::Graphics& g, juce::Rectangle<int> bounds) {
-  const auto& p = pal();
-  g.setColour(p.panel);
-  g.fillRoundedRectangle(bounds.toFloat(), 8);
-  g.setColour(p.line2);
-  g.drawRoundedRectangle(bounds.toFloat().reduced(0.5f), 8, 1);
+void drawSheet(juce::Graphics& g, juce::Rectangle<int> bounds) { drawPlate(g, bounds.toFloat(), pal().panel); }
+
+namespace {
+// A page's title and, on the right, how to use it.
+void drawHead(juce::Graphics& g, juce::Rectangle<int> page, const char* title, const char* help) {
+  const auto head = page.reduced(16, 14).removeFromTop(18).toFloat();
+  if (!touches(g, head)) return;
+  drawLabel(g, title, head, juce::Justification::centredLeft, pal().ink, 12.0f, 0.12f, true);
+  drawText(g, help, head, juce::Justification::centredRight, pal().ink2, mono(10.5f));
 }
+}  // namespace
 
 // ---------------------------------------------------------------------------------- patch browser
 
@@ -26,19 +30,19 @@ void PatchBrowser::sync() {
 }
 
 void PatchBrowser::layout() {
-  auto r = getLocalBounds().reduced(14);
-  r.removeFromTop(26);
+  auto r = getLocalBounds().reduced(16, 14);
+  r.removeFromTop(28);
   auto left = r.removeFromLeft(188);
-  r.removeFromLeft(14);
+  r.removeFromLeft(16);
   tiles_ = r;
   bankBox_.clear();
   const int bh = juce::jmin(30, juce::jmax(20, left.getHeight() / juce::jmax(1, banks_.size())));
-  for (int i = 0; i < banks_.size(); i++) bankBox_.push_back(left.removeFromTop(bh).reduced(0, 1));
+  for (int i = 0; i < banks_.size(); i++) bankBox_.push_back(left.removeFromTop(bh));
   shown_.clear();
   for (int i = 0; i < proc_.bank.size(); i++)
     if (S(proc_.bank.at(i).bank) == bank_) shown_.push_back(i);
   tile_.clear();
-  const int cols = 3, gap = 8, h = 82;
+  const int cols = 3, gap = 3, h = 84;
   const int w = (tiles_.getWidth() - gap * (cols - 1)) / cols;
   for (int k = 0; k < int(shown_.size()); k++)
     tile_.push_back({ tiles_.getX() + (k % cols) * (w + gap), tiles_.getY() + (k / cols) * (h + gap), w, h });
@@ -56,18 +60,16 @@ int PatchBrowser::tileAt(juce::Point<int> pt) const {
 void PatchBrowser::paint(juce::Graphics& g) {
   const auto& p = pal();
   drawSheet(g, getLocalBounds());
-  auto head = getLocalBounds().reduced(14).removeFromTop(20).toFloat();
-  drawLabel(g, "Patches", head, juce::Justification::centredLeft, p.ink, 10.5f, 0.14f, true);
-  drawLabel(g, "click to audition   double-click or Esc to close   1-9 picks from this bank", head, juce::Justification::centredRight, p.ink2, 8.5f, 0.08f);
+  drawHead(g, getLocalBounds(), "Patches", "Click to hear    Double-click or Esc to close    1-9 picks from this bank");
 
   for (int i = 0; i < banks_.size(); i++) {
     auto b = bankBox_[size_t(i)].toFloat();
     const bool sel = banks_[i] == bank_;
-    if (sel) { g.setColour(p.ink); g.fillRoundedRectangle(b, 4); }
+    if (sel) { g.setColour(p.sel); g.fillRoundedRectangle(b.reduced(0, 1), kKeyR); }
     int count = 0;
     for (int k = 0; k < proc_.bank.size(); k++) count += S(proc_.bank.at(k).bank) == banks_[i] ? 1 : 0;
-    drawLabel(g, banks_[i], b.reduced(10, 0), juce::Justification::centredLeft, sel ? p.panel : p.ink, 9.5f, 0.08f, sel);
-    drawLabel(g, juce::String(count), b.reduced(10, 0), juce::Justification::centredRight, sel ? p.panel.withAlpha(0.7f) : p.ink2, 8.5f, 0.0f);
+    drawLabel(g, banks_[i], b.reduced(10, 0), juce::Justification::centredLeft, sel ? p.onSel : p.ink, 10.5f, 0.07f, sel);
+    drawLabel(g, juce::String(count), b.reduced(10, 0), juce::Justification::centredRight, sel ? p.onSel : p.ink2, 10.0f, 0.0f);
   }
 
   g.saveState();
@@ -75,20 +77,21 @@ void PatchBrowser::paint(juce::Graphics& g) {
   for (size_t k = 0; k < tile_.size(); k++) {
     const auto& patch = proc_.bank.at(shown_[k]);
     auto t = tile_[k].translated(0, -scroll_).toFloat();
+    if (!touches(g, t)) continue;
     const bool sel = shown_[k] == proc_.patch(), hover = hover_ == int(k);
-    g.setColour(sel ? p.face : p.panel);
-    g.fillRoundedRectangle(t, 6);
-    g.setColour(sel ? p.accent : hover ? p.ink : p.line2);
-    g.drawRoundedRectangle(t.reduced(0.5f), 6, sel ? 1.5f : 1.0f);
-    auto in = t.reduced(11, 8);
-    auto top = in.removeFromTop(18);
-    if (k < 10) drawText(g, juce::String(int((k + 1) % 10)), top.removeFromRight(14), juce::Justification::centredRight, p.ink2.withAlpha(0.7f), mono(9));
-    if (patch.hasB) drawLabel(g, "A/B", top.removeFromRight(28), juce::Justification::centredRight, p.accent, 8.0f, 0.08f, true);
-    if (patch.user) drawLabel(g, "del", top.removeFromRight(28), juce::Justification::centredRight, hover ? p.ink : p.ink2, 8.0f, 0.08f);
-    drawText(g, S(patch.name), top, juce::Justification::centredLeft, p.ink, sans(13.5f, true));
+    if (sel) drawPlate(g, t, p.face, kKeyR, int(k));
+    else drawWell(g, t, hover ? p.track.interpolatedWith(p.ink, 0.10f) : p.track.withMultipliedAlpha(0.35f));
+    auto in = t.reduced(12, 9);
+    auto top = in.removeFromTop(19);
+    drawLamp(g, juce::Rectangle<float>(4, 13).withCentre({ in.getX() + 3, top.getCentreY() }), sel);
+    top.removeFromLeft(14);
+    if (k < 10) drawText(g, juce::String(int((k + 1) % 10)), top.removeFromRight(14), juce::Justification::centredRight, p.ink2, mono(10.5f));
+    if (patch.hasB) drawLabel(g, "A/B", top.removeFromRight(28), juce::Justification::centredRight, p.ink, 9.5f, 0.08f, true);
+    if (patch.user) drawLabel(g, "del", top.removeFromRight(28), juce::Justification::centredRight, hover ? p.ink : p.ink2, 9.0f, 0.08f);
+    drawText(g, S(patch.name), top, juce::Justification::centredLeft, p.ink, sans(15, true));
     g.setColour(p.ink2);
-    g.setFont(mono(9));
-    g.drawFittedText(S(patch.note), in.withTrimmedTop(3).toNearestInt(), juce::Justification::topLeft, 3, 1.0f);
+    g.setFont(mono(10.5f));
+    g.drawFittedText(S(patch.note), in.withTrimmedTop(3).withTrimmedLeft(14).toNearestInt(), juce::Justification::topLeft, 3, 1.0f);
   }
   g.restoreState();
 }
@@ -149,16 +152,16 @@ juce::String clock(double seconds) {
 TakesPage::TakesPage(Processor& p) : proc_(p) {
   for (auto* b : { &record_, &folder_ }) addAndMakeVisible(*b);
   record_.setTooltip("Record the dry guitar and the finished sound  [R]");
-  record_.setAccent(true);
+  record_.setAlert(true);
   record_.onClick = [this] { if (proc_.takes.recording()) proc_.takes.stopRecording(); else proc_.takes.record(); };
   folder_.onClick = [this] { proc_.takes.folder().createDirectory(); proc_.takes.folder().revealToUser(); };
   proc_.takes.changed.addChangeListener(this);
 }
 
 void TakesPage::resized() {
-  auto r = getLocalBounds().reduced(14);
-  r.removeFromTop(46);
-  auto foot = r.removeFromBottom(24);
+  auto r = getLocalBounds().reduced(16, 14);
+  r.removeFromTop(48);
+  auto foot = r.removeFromBottom(26);
   record_.setBounds(foot.removeFromLeft(118));
   foot.removeFromLeft(6);
   folder_.setBounds(foot.removeFromLeft(118));
@@ -203,19 +206,17 @@ void TakesPage::paint(juce::Graphics& g) {
   const auto& p = pal();
   const auto& takes = proc_.takes;
   drawSheet(g, getLocalBounds());
-  auto head = getLocalBounds().reduced(14).removeFromTop(20).toFloat();
-  drawLabel(g, "Takes", head, juce::Justification::centredLeft, p.ink, 10.5f, 0.14f, true);
-  drawLabel(g, "play runs your dry guitar through the current patch   Esc to close", head, juce::Justification::centredRight, p.ink2, 8.5f, 0.08f);
+  drawHead(g, getLocalBounds(), "Takes", "Play runs your dry guitar through the current patch    Esc to close");
   const auto top = cells({ rows_.getX(), rows_.getY() - 20, rows_.getWidth(), 16 });
-  const auto title = [&](const char* t, juce::Rectangle<int> r) { drawLabel(g, t, r.toFloat(), juce::Justification::centredLeft, p.ink2, 8.0f); };
+  const auto title = [&](const char* t, juce::Rectangle<int> r) { drawLabel(g, t, r.toFloat(), juce::Justification::centredLeft, p.ink2, 9.0f); };
   title("recorded", top.when); title("patch", top.patch); title("length", top.length); title("dry peak", top.level); title("guitar, pickup, what you played", top.note);
 
-  const auto message = getLocalBounds().reduced(14).removeFromBottom(24).withTrimmedLeft(256).toFloat();
+  const auto message = getLocalBounds().reduced(16, 14).removeFromBottom(26).withTrimmedLeft(256).toFloat();
   const bool news = takes.message().isNotEmpty();
-  drawText(g, news ? takes.message() : takes.folder().getFullPathName(), message, juce::Justification::centredLeft, news ? p.accent : p.ink2, mono(9.5f));
+  drawText(g, news ? takes.message() : takes.folder().getFullPathName(), message, juce::Justification::centredLeft, news ? p.alert : p.ink2, mono(10.5f));
 
   if (takes.list().empty()) {
-    drawText(g, takes.recording() ? "Recording..." : "No takes yet. Press R, play, press R again.", rows_.toFloat(), juce::Justification::centred, p.ink2, mono(11));
+    drawText(g, takes.recording() ? "Recording..." : "No takes yet. Press R, play, press R again.", rows_.toFloat(), juce::Justification::centred, p.ink2, mono(12));
     return;
   }
   g.saveState();
@@ -226,26 +227,23 @@ void TakesPage::paint(juce::Graphics& g) {
     if (!r.intersects(rows_)) continue;
     const auto c = cells(r);
     const bool on = takes.playing() == t.id, hover = hover_ == i;
-    g.setColour(p.face);
-    g.fillRoundedRectangle(r.toFloat(), 5);
+    drawWell(g, r.toFloat(), hover ? p.track.interpolatedWith(p.ink, 0.10f) : p.track.withMultipliedAlpha(0.45f));
     if (on) {
-      g.setColour(p.accent.withAlpha(0.16f));
-      g.fillRoundedRectangle(r.toFloat().withWidth(float(r.getWidth()) * float(takes.position())), 5);
+      g.setColour(p.accent.withAlpha(0.22f));
+      g.fillRoundedRectangle(r.toFloat().reduced(1).withWidth(float(r.getWidth() - 2) * float(takes.position())), kKeyR - 1);
     }
-    g.setColour(on ? p.accent : hover ? p.ink : p.line2);
-    g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 5, 1);
     const auto box = c.play.toFloat().withSizeKeepingCentre(9, 10);
     g.setColour(on ? p.accent : p.ink);
     if (on) g.fillRect(box);
     else { juce::Path tri; tri.addTriangle(box.getTopLeft(), box.getBottomLeft(), { box.getRight(), box.getCentreY() }); g.fillPath(tri); }
-    const auto text = [&](const juce::String& s, juce::Rectangle<int> b, juce::Colour colour) { drawText(g, s, b.withTrimmedRight(8).toFloat(), juce::Justification::centredLeft, colour, mono(10)); };
+    const auto text = [&](const juce::String& s, juce::Rectangle<int> b, juce::Colour colour) { drawText(g, s, b.withTrimmedRight(8).toFloat(), juce::Justification::centredLeft, colour, mono(11)); };
     text(t.when.formatted("%d %b %H:%M"), c.when, p.ink2);
     text(t.patch, c.patch, p.ink);
     text(clock(t.seconds), c.length, p.ink);
     const bool bad = t.clipped || t.gaps;
-    text(t.peakDb <= -120.0f ? juce::String("?") : juce::String(t.peakDb, 1) + " dB" + (t.clipped ? "  clipped" : t.gaps ? "  gaps" : ""), c.level, bad ? p.accent : p.ink);
-    text(t.note.isNotEmpty() ? t.note : juce::String("add a note"), c.note, t.note.isNotEmpty() ? p.ink : p.ink2.withAlpha(hover ? 1.0f : 0.5f));
-    drawLabel(g, "del", c.del.toFloat(), juce::Justification::centred, hover ? p.ink : p.ink2, 8.0f, 0.08f);
+    text(t.peakDb <= -120.0f ? juce::String("?") : juce::String(t.peakDb, 1) + " dB" + (t.clipped ? "  clipped" : t.gaps ? "  gaps" : ""), c.level, bad ? p.alert : p.ink);
+    text(t.note.isNotEmpty() ? t.note : juce::String("add a note"), c.note, t.note.isNotEmpty() ? p.ink : p.ink2.withAlpha(hover ? 1.0f : 0.7f));
+    drawLabel(g, "del", c.del.toFloat(), juce::Justification::centred, hover ? p.ink : p.ink2, 9.0f, 0.08f);
   }
   g.restoreState();
 }
@@ -323,7 +321,9 @@ Diagnostics::Diagnostics(Processor& p) : proc_(p) {
   static const char* names[] = { "Error", "Warn", "Info", "Debug" };
   for (int i = 0; i < 4; i++) {
     auto* b = levels_.add(new Btn(names[i]));
-    b->px = 8.5f;
+    b->px = 9.0f;
+    b->joinL = i > 0;
+    b->joinR = i < 3;
     b->onClick = [i] { gx::Log::get().setLevel(gx::LogLevel(i)); };
     addAndMakeVisible(b);
   }
@@ -335,10 +335,10 @@ void Diagnostics::visibilityChanged() {
 }
 
 void Diagnostics::resized() {
-  auto r = getLocalBounds().reduced(14);
-  auto row = r.removeFromBottom(24);
-  for (auto* b : { &measure_, &reset_, &copy_, &folder_ }) { b->setBounds(row.removeFromLeft(b == &measure_ ? 150 : 118)); row.removeFromLeft(6); }
-  for (int i = levels_.size() - 1; i >= 0; i--) { levels_[i]->setBounds(row.removeFromRight(52)); row.removeFromRight(2); }
+  auto r = getLocalBounds().reduced(16, 14);
+  auto row = r.removeFromBottom(26);
+  for (auto* b : { &measure_, &reset_, &copy_, &folder_ }) { b->setBounds(row.removeFromLeft(b == &measure_ ? 142 : 118)); row.removeFromLeft(6); }
+  for (int i = levels_.size() - 1; i >= 0; i--) { levels_[i]->setBounds(row.removeFromRight(52)); }
 }
 
 void Diagnostics::refresh() {
@@ -360,25 +360,21 @@ void Diagnostics::refresh() {
 void Diagnostics::paint(juce::Graphics& g) {
   const auto& p = pal();
   drawSheet(g, getLocalBounds());
-  auto r = getLocalBounds().reduced(14).toFloat();
-  auto head = r.removeFromTop(20);
-  drawLabel(g, "Diagnostics", head, juce::Justification::centredLeft, p.ink, 10.5f, 0.14f, true);
-  drawLabel(g, "Esc to close", head, juce::Justification::centredRight, p.ink2, 8.5f, 0.08f);
-  r.removeFromBottom(34);
-  drawLabel(g, "log level", { r.getRight() - 300, r.getBottom() + 8, 80, 24 }, juce::Justification::centredRight, p.ink2, 8.5f);
-  if (measureNote_.isNotEmpty()) drawLabel(g, measureNote_, { r.getX(), r.getBottom() - 4, 600, 12 }, juce::Justification::centredLeft, p.accent, 8.5f, 0.06f);
-  r.removeFromTop(6);
-  r.removeFromBottom(12);
+  drawHead(g, getLocalBounds(), "Diagnostics", "Esc to close");
+  auto r = getLocalBounds().reduced(16, 14).toFloat();
+  r.removeFromTop(28);
+  r.removeFromBottom(38);
+  drawLabel(g, "log level", { r.getRight() - 300, r.getBottom() + 12, 80, 26 }, juce::Justification::centredRight, p.ink2, 9.5f);
+  if (measureNote_.isNotEmpty()) drawText(g, measureNote_, { r.getX() + 530, r.getBottom() + 12, 340, 26 }, juce::Justification::centredLeft, p.alert, mono(10.5f));
 
-  auto left = r.removeFromLeft(r.getWidth() * 0.5f - 7);
-  r.removeFromLeft(14);
+  auto left = r.removeFromLeft(r.getWidth() * 0.5f - 6);
+  r.removeFromLeft(12);
   // report
-  g.setColour(p.face); g.fillRoundedRectangle(left, 6);
-  g.setColour(p.line); g.drawRoundedRectangle(left.reduced(0.5f), 6, 1);
+  drawWell(g, left, p.well);
   auto text = left.reduced(12, 10);
   juce::StringArray lines;
   lines.addLines(report_);
-  const juce::Font f = mono(9.5f);
+  const juce::Font f = mono(10.5f);
   for (const auto& l : lines) {
     if (l.startsWith("modules")) break;
     if (text.getHeight() < 15) break;
@@ -388,7 +384,7 @@ void Diagnostics::paint(juce::Graphics& g) {
   }
   // per-module cost
   text.removeFromTop(8);
-  drawLabel(g, "cost per block, microseconds", text.removeFromTop(14), juce::Justification::centredLeft, p.ink2, 8.5f);
+  drawLabel(g, "cost per block, microseconds", text.removeFromTop(14), juce::Justification::centredLeft, p.ink2, 9.5f);
   auto& perf = proc_.engine.perf();
   float most = 1;
   for (int s = 0; s < proc_.engine.numSlots(); s++) most = juce::jmax(most, perf.moduleUs[s].load());
@@ -396,24 +392,24 @@ void Diagnostics::paint(juce::Graphics& g) {
     const auto& sl = proc_.engine.slot(s);
     const bool on = sl.on < 0 || proc_.value(sl.on) > 0.5f;
     auto row = text.removeFromTop(14);
-    drawLabel(g, S(sl.info->tag), row.removeFromLeft(64), juce::Justification::centredLeft, on ? p.ink : p.ink2, 8.5f);
+    drawLabel(g, S(sl.info->tag), row.removeFromLeft(64), juce::Justification::centredLeft, on ? p.ink : p.ink2, 9.5f);
     const float us = on ? perf.moduleUs[s].load() : 0.0f;
-    drawText(g, on ? juce::String(us, 1) : juce::String("off"), row.removeFromRight(48), juce::Justification::centredRight, on ? p.ink : p.ink2, mono(9));
+    drawText(g, on ? juce::String(us, 1) : juce::String("off"), row.removeFromRight(48), juce::Justification::centredRight, on ? p.ink : p.ink2, mono(10));
     auto bar = row.withSizeKeepingCentre(row.getWidth() - 8, 4);
-    g.setColour(p.track); g.fillRoundedRectangle(bar, 2);
-    g.setColour(p.accent); g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * us / most), 2);
+    g.setColour(p.slot); g.fillRoundedRectangle(bar, 1.5f);
+    g.setColour(p.lamp); g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * us / most), 1.5f);
   }
   // log
-  g.setColour(p.lcd); g.fillRoundedRectangle(r, 6);
+  drawWell(g, r, p.well);
   auto lr = r.reduced(12, 10);
-  drawLabel(g, "session log", lr.removeFromTop(14), juce::Justification::centredLeft, p.lcdInk2, 8.5f);
+  drawLabel(g, "session log", lr.removeFromTop(16), juce::Justification::centredLeft, p.ink2, 9.5f);
   const int fit = int(lr.getHeight() / 13.0f);
   const int from = juce::jmax(0, int(log_.size()) - fit);
-  const juce::Font lf = mono(8.5f);
+  const juce::Font lf = mono(9.5f);
   for (int i = from; i < int(log_.size()); i++) {
     const juce::String line = S(log_[size_t(i)]);
     const bool bad = line.contains("\"lvl\":\"warn\"") || line.contains("\"lvl\":\"error\"");
-    drawText(g, line, lr.removeFromTop(13), juce::Justification::centredLeft, bad ? p.accent : p.lcdInk.withAlpha(0.85f), lf);
+    drawText(g, line, lr.removeFromTop(13), juce::Justification::centredLeft, bad ? p.alert : p.ink, lf);
   }
 }
 

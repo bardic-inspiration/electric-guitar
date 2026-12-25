@@ -73,7 +73,8 @@ class ListenPage : public juce::Component {
   void setOn(bool on, bool remember = true);
   void popOut(bool out);                        // to a window of its own, or back
   bool poppedOut() const { return window_ != nullptr; }
-  juce::Component* windowView();                // for pictures
+  juce::Component* windowView();                // for pictures and the self test
+  const gx::Listening& heard() const { return l_; }
   std::function<void(int tonic, bool minor)> onUseKey;     // a button for it appears once a key is known
 
  private:

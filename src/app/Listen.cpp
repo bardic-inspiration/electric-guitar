@@ -32,6 +32,7 @@ bool Ear::latest(gx::Listening& out) {
 void Ear::run() {
   std::vector<float> x(4096);
   tap_.skip();
+  listener_.prepare(rate_.load());
   while (!threadShouldExit()) {
     if (const double r = rate_.load(); r != listener_.sampleRate()) listener_.prepare(r);
     const bool forget = clear_.exchange(false);
@@ -212,7 +213,7 @@ void ListenView::paintCircle(juce::Graphics& g, juce::Rectangle<float> r) {
       g.fillPath(q);
       const gx::Key own{ ring ? low : root, ring == 1 };
       const juce::String name = near ? text(gx::spell(own.tonic, l_.key)) + (ring ? "m" : "") : text(gx::keyName(own)).upToFirstOccurrenceOf(" ", false, false) + (ring ? "m" : "");
-      const juce::Colour ink = glow > 0.45f ? p.onLamp : home < 0 || near ? p.lcdInk : p.lcdInk2.withAlpha(0.62f);
+      const juce::Colour ink = glow > 0.45f ? p.onLamp : near || glow > 0.15f ? p.lcdInk : home < 0 ? p.lcdInk2 : p.lcdInk2.withAlpha(0.62f);
       drawText(g, name, juce::Rectangle<float>(R * 0.4f, R * 0.2f).withCentre(at(a, (r0 + r1) * 0.5f)), juce::Justification::centred, ink, sans(R * (ring ? 0.093f : 0.125f), own == l_.key || !ring));
     }
     const float lit = float(step(l_.notes[size_t(root)])) / 14.0f;
@@ -353,7 +354,11 @@ class ListenPage::Window : public juce::DocumentWindow {
     setContentNonOwned(&view, false);
     setResizable(true, false);
     setResizeLimits(380, 300, 4000, 3000);
-    if (!restoreWindowStateFromString(page_.proc_.settings().getValue("listenWindow"))) centreWithSize(820, 620);
+    if (!restoreWindowStateFromString(page_.proc_.settings().getValue("listenWindow"))) {
+      const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForRect(page.getScreenBounds());
+      const auto room = screen ? screen->userBounds.toNearestInt().reduced(20, 50) : juce::Rectangle<int>(0, 0, 1280, 800);
+      setBounds(room.withLeft(room.getRight() - 820).withHeight(600));      // a corner, clear of the knobs if it can be
+    }
     if (page_.proc_.host == nullptr) setAlwaysOnTop(true);      // in a host it would vanish behind the project
   }
   ~Window() override {
@@ -380,10 +385,10 @@ ListenPage::ListenPage(Processor& p) : proc_(p), ear_(p.engine.listenTap()) {
   for (auto* b : { &switch_, &clear_, &windowBtn_ }) addAndMakeVisible(*b);
   addAndMakeVisible(view_);
   switch_.setAccent(true);
-  switch_.setTooltip("Listen to what you play");
+  switch_.setTooltip("Stop listening");
   clear_.setTooltip("Forget what was heard");
   windowBtn_.setTooltip("In a window beside the panel");
-  switch_.onClick = [this] { setOn(!on()); };
+  switch_.onClick = [this] { setOn(false); };
   clear_.onClick = [this] { ear_.clear(); };
   windowBtn_.onClick = [this] { popOut(!poppedOut()); };
   wire(view_);
@@ -404,7 +409,8 @@ void ListenPage::setOn(bool on, bool remember) {
   if (on) ear_.start(proc_.blockRate()); else ear_.stop();
   if (remember) proc_.settings().setValue("listen", on);
   switch_.setLit(on);
-  switch_.setText(on ? "On" : "Off");
+  switch_.setVisible(on);                       // off, the way in is in the middle of the page
+  clear_.setVisible(on);
   view_.setOn(on);
   if (window_) window_->view.setOn(on);
 }

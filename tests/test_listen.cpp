@@ -311,6 +311,39 @@ TEST(listen, tap_costs_nothing_until_somebody_listens) {
   CHECK(k > 0 && got[size_t(k - 1)] == ramp.back());
 }
 
+TEST(listen, anything_may_come_in) {
+  Rng rng(77);
+  std::vector<float> x;
+  const auto dice = [&](int n) { return int((rng.bi() * 0.5f + 0.5f) * float(n) * 0.9999f); };
+  while (x.size() < 48000 * 90) {
+    const int kind = dice(7), n = 1000 + dice(20000);
+    std::vector<float> y(static_cast<size_t>(n), 0.0f);
+    if (kind < 4) {                                                 // blips, notes and clusters, cut off anywhere
+      for (int k = 0; k <= kind * 2; k++) {
+        const std::vector<float> p = pluck(80.0 * std::pow(2.0, dice(48) / 12.0), n / 48000.0, 48000, 0.7f, 0.6f, 0, unsigned(dice(9999)));
+        for (size_t i = 0; i < y.size() && i < p.size(); i++) y[i] += 0.2f * p[i];
+      }
+    } else if (kind == 4) y = whiteNoise(n / 48000.0, 48000, 0.5f, unsigned(dice(99)));
+    else if (kind == 5) { y[y.size() / 2] = std::nanf(""); y[y.size() / 3] = 1e9f; y[y.size() / 4] = 1; }
+    x.insert(x.end(), y.begin(), y.end());
+  }
+  Ear ear;
+  bool sane = true;
+  ear.each = [&](double, const Listening& s) {
+    sane = sane && std::isfinite(s.confidence) && s.confidence >= 0 && s.confidence <= 1 && s.gathered >= 0 && s.gathered <= 1 && s.loopAt < int(s.loop.size());
+    for (float v : s.notes) sane = sane && v >= 0 && v <= 1;
+    for (size_t i = 1; i < s.recent.size(); i++) sane = sane && s.recent[i].at >= s.recent[i - 1].at && s.recent[i].length > 0;
+  };
+  ear.hear(x);
+  CHECK(sane);
+  // the first thing ever heard is a slip, too short to keep, on the way to a chord
+  for (int ms = 160; ms < 440; ms += 8) {
+    Ear fresh;
+    fresh.hear(play({ { 0.1, ms / 1000.0, grip(2, Quality::Maj) }, { 0.1 + ms / 1000.0, 0.8, grip(4, Quality::Maj) } }, 1.3));
+    CHECK(!fresh.l.state().recent.empty() && fresh.l.state().recent.back().what.root == 4);
+  }
+}
+
 TEST(listen, cost) {
   const std::vector<float> x = progression(2, kPop, 10);
   Listener l;

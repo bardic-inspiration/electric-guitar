@@ -7,6 +7,8 @@
 //              --notes plays a transcription on the built-in string model: one note per line,
 //              "start seconds  length seconds  MIDI note  velocity 0..1" (see docs/reference-audio.md)
 //   gx show    --patch NAME [--scene b]    every value a patch sets, presets resolved, as module.key=value
+//   gx listen  --in FILE.wav [--frames]    notes, chords, key and progression heard in a recording of a clean
+//              guitar (a take's dry file); --frames: what was heard at every moment, one line each
 //   gx bench   [--sr 48000] [--block 64] [--seconds 10] [--out FILE.json]
 //   gx level   [--target LUFS]            loudness of every patch against the target
 //   gx calibrate-amp [--out FILE.inc]     loudness compensation table for the amp's gain knob
@@ -25,8 +27,10 @@
 #include "analysis.h"
 #include "core/math.h"
 #include "engine.h"
+#include "listener.h"
 #include "offline.h"
 #include "patches.h"
+#include "tuner.h"
 
 using namespace gx;
 
@@ -199,6 +203,55 @@ int cmdRender(const Args& a) {
   for (double b : f.bands) std::printf(" %5.1f", b);
   std::printf("\n");
   if (a.has("out") && !writeWav(a.str("out"), out, int(a.num("bits", 24)))) { std::fprintf(stderr, "cannot write %s\n", a.str("out").c_str()); return 2; }
+  return 0;
+}
+
+// What the Listen page would have shown. Lines: K when the key changes, L when the progression does,
+// E for each thing heard and, last, the most likely keys. --frames: F time name, nothing else.
+// (A5 is a note or a chord: hence the word before it.)
+int cmdListen(const Args& a) {
+  Audio in;
+  std::string err;
+  if (!readWav(a.str("in"), in, &err)) { std::fprintf(stderr, "%s: %s\n", a.str("in").c_str(), err.c_str()); return 2; }
+  if (in.stereo()) for (size_t i = 0; i < in.l.size(); i++) in.l[i] = 0.5f * (in.l[i] + in.r[i]);
+  const auto name = [](const Heard& h, const Key& k) {
+    if (h.kind == Heard::Kind::Note) return "note " + Tuner::noteName(h.note);
+    if (h.kind == Heard::Kind::Pair) return "pair " + Tuner::noteName(h.note) + " " + Tuner::noteName(h.second);
+    return h.kind == Heard::Kind::Chord ? "chord " + chordName(h, k) : std::string("-");
+  };
+  Listener l;
+  l.prepare(in.sr);
+  Key key;
+  std::string loop;
+  std::vector<Event> all;
+  const int step = std::max(1, int(in.sr / 100));
+  for (int at = 0; at + step <= in.frames(); at += step) {
+    l.process(in.l.data() + at, step);
+    const Listening& s = l.state();
+    const double t = double(at + step) / in.sr;
+    if (a.has("frames")) { std::printf("F %.2f %s\n", t, s.ringing ? name(s.now, {}).c_str() : "."); continue; }
+    if (!(s.key == key)) { key = s.key; std::printf("K %.1f %s %.2f\n", t, keyName(key).c_str(), double(s.confidence)); }
+    std::string now;
+    for (const Heard& h : s.loop) now += " " + (key.known() ? roman(h, key) : chordName(h));
+    if (now != loop) { loop = now; std::printf("L %.1f%s\n", t, loop.empty() ? " -" : loop.c_str()); }
+    if (s.recent.empty()) continue;
+    while (!all.empty() && all.back().id > s.recent.front().id && std::none_of(s.recent.begin(), s.recent.end(), [&](const Event& e) { return e.id == all.back().id; })) all.pop_back();   // thought better of
+    for (const Event& e : s.recent) {
+      const auto it = std::find_if(all.rbegin(), all.rend(), [&](const Event& x) { return x.id == e.id; });
+      if (it == all.rend()) all.push_back(e); else *it = e;
+    }
+  }
+  if (a.has("frames")) return 0;
+  for (const Event& e : all) std::printf("E %.2f %.2f %s %s\n", e.at, e.length, name(e.what, key).c_str(), roman(e.what, key).c_str());
+  auto odds = l.keys().odds();
+  std::printf("likely");
+  for (int i = 0; i < 4; i++) {
+    const auto b = std::max_element(odds.begin(), odds.end());
+    const int k = int(b - odds.begin());
+    std::printf("  %s %.2f", keyName({ k / 2, k % 2 == 1 }).c_str(), *b);
+    *b = -1;
+  }
+  std::printf("\n");
   return 0;
 }
 
@@ -381,10 +434,11 @@ int main(int argc, char** argv) {
   if (a.cmd == "info") return cmdInfo();
   if (a.cmd == "render") return cmdRender(a);
   if (a.cmd == "show") return cmdShow(a);
+  if (a.cmd == "listen") return cmdListen(a);
   if (a.cmd == "bench") return cmdBench(a);
   if (a.cmd == "level") return cmdLevel(a);
   if (a.cmd == "calibrate-amp") return cmdCalibrateAmp(a);
   if (a.cmd == "latency") return cmdLatency();
-  std::fprintf(stderr, "usage: gx info | render | show | bench | level | calibrate-amp | latency   (see tools/gx.cpp)\n");
+  std::fprintf(stderr, "usage: gx info | render | show | listen | bench | level | calibrate-amp | latency   (see tools/gx.cpp)\n");
   return 1;
 }

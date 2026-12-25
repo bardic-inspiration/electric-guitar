@@ -148,7 +148,7 @@ const Heard& ChordFinder::update(const NoteFrame& f) {
     unsure_ = have & ~now_.tones() ? unsure_ + 1 : 0;
     if (unsure_ > int(0.5 * rate_)) { now_ = {}; fading_ = false; }
   }
-  if (now_.kind == Heard::Kind::Chord && !fading_) {
+  if (now_.kind == Heard::Kind::Chord && !fading_ && heldFor_ < int(rate_)) {      // later the lowest string may have died first
     const int b = int(std::max_element(bass_.begin(), bass_.end()) - bass_.begin());
     // slow to believe: at a change the bass moves before the name does
     now_.bass = bass_[size_t(b)] > 0.9f && b != now_.root && (now_.tones() >> b & 1) ? b : bass_[size_t(b)] > 0.5f && b == now_.root ? -1 : now_.bass;

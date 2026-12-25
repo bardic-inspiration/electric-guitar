@@ -97,6 +97,8 @@ void Listener::remember() {
     if (!(last && near && (h.same(last->what) || alike(h, last->what)))) {         // else back to what was there before the stumble
       Memory e;
       e.what = h; e.at = s_.time; e.id = nextId_++;
+      // the first string of a slow strum is part of its chord
+      if (near && last && h.kind == Heard::Kind::Chord && last->what.kind == Heard::Kind::Note && last->length < 0.35 && (last->what.tones() & ~h.tones()) == 0) { e.at = last->at; events_.pop_back(); }
       e.names.emplace_back(h, 0.0);
       events_.push_back(std::move(e));
       while (events_.size() > kMost || events_.front().at < s_.time - kForget) events_.pop_front();

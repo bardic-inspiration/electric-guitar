@@ -331,6 +331,35 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
     proc_->setTuner(true);  run(40); check(paint(), "paint tuner");
     proc_->setTuner(false);
 
+    // listening: names what is played, in the panel and in its own window, and costs nothing when off
+    {
+      auto& page = e->listenPage();
+      auto& tap = proc_->engine.listenTap();
+      const bool was = page.on();
+      page.setOn(false, false);
+      run(50);
+      check(!tap.listening() && tap.waiting() == 0, "nothing is listened to when off");
+      page.setOn(true, false);
+      juce::Thread::sleep(50);                                 // its thread starts with an empty ring
+      playDemo("song");
+      for (int k = 0; k < 200 && tap.waiting() > 0; k++) juce::Thread::sleep(5);
+      juce::Thread::sleep(50);
+      page.refresh();
+      check(page.heard().key == gx::Key{ 7, false }, "the key is heard");
+      check(page.heard().loop.size() == 4 && page.heard().loops == 3, "the progression is heard");
+      e->showListen(true);
+      check(paint(), "paint listen");
+      page.popOut(true);
+      auto* view = page.windowView();
+      check(view != nullptr && !page.isVisible() && view->createComponentSnapshot(view->getLocalBounds()).isValid(), "listen in a window");
+      if (view != nullptr) check(view->getTopLevelComponent()->keyPressed(juce::KeyPress('l', 0, 'l')) && page.isVisible(), "the panel's keys work in the window");
+      e->showListen(false);
+      page.popOut(false);
+      check(page.windowView() == nullptr, "the window closes");
+      page.setOn(was, false);
+      proc_->prepareToPlay(sr, block);
+    }
+
     // a take: record a riff, list it, play it back into a silent input, note, delete
     {
       auto& takes = proc_->takes;

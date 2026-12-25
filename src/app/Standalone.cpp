@@ -101,6 +101,8 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
         if (view == "browser") e->showBrowser(true);
         if (view == "diag") e->showDiagnostics(true);
         if (view == "takes") e->showTakes(true);
+        if (view == "band") e->showBand(true);
+        if (view == "listen") e->showListen(true);
         if (view == "tuner") proc_->setTuner(true);
       }
       playDemo(view == "tuner");
@@ -283,7 +285,7 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
     e->showBrowser(true);  check(paint(), "paint browser");
     e->showDiagnostics(true); run(10); check(paint(), "paint diagnostics");
     e->showDiagnostics(false);
-    for (const char key : { 't', 't', 'm', 'm', 'p', 'p', 'd', 'd', 'k', 'k', '.', '.', 'b', '3', '0' }) check(e->keyPressed(juce::KeyPress(key, 0, juce::juce_wchar(key))), "key");
+    for (const char key : { 't', 't', 'm', 'm', 'p', 'p', 'd', 'd', 'g', 'g', 'l', 'l', 'k', 'k', '.', '.', 'b', '3', '0' }) check(e->keyPressed(juce::KeyPress(key, 0, juce::juce_wchar(key))), "key");
     for (const int key : { juce::KeyPress::spaceKey, juce::KeyPress::spaceKey, juce::KeyPress::returnKey, juce::KeyPress::backspaceKey, juce::KeyPress::tabKey,
                            juce::KeyPress::leftKey, juce::KeyPress::rightKey, juce::KeyPress::escapeKey }) {
       check(e->keyPressed(juce::KeyPress(key)), "key");

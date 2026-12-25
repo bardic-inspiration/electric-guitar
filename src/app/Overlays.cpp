@@ -4,15 +4,13 @@
 
 namespace gxapp {
 
-namespace {
-void sheet(juce::Graphics& g, juce::Rectangle<int> bounds) {
+void drawSheet(juce::Graphics& g, juce::Rectangle<int> bounds) {
   const auto& p = pal();
   g.setColour(p.panel);
   g.fillRoundedRectangle(bounds.toFloat(), 8);
   g.setColour(p.line2);
   g.drawRoundedRectangle(bounds.toFloat().reduced(0.5f), 8, 1);
 }
-}  // namespace
 
 // ---------------------------------------------------------------------------------- patch browser
 
@@ -57,7 +55,7 @@ int PatchBrowser::tileAt(juce::Point<int> pt) const {
 
 void PatchBrowser::paint(juce::Graphics& g) {
   const auto& p = pal();
-  sheet(g, getLocalBounds());
+  drawSheet(g, getLocalBounds());
   auto head = getLocalBounds().reduced(14).removeFromTop(20).toFloat();
   drawLabel(g, "Patches", head, juce::Justification::centredLeft, p.ink, 10.5f, 0.14f, true);
   drawLabel(g, "click to audition   double-click or Esc to close   1-9 picks from this bank", head, juce::Justification::centredRight, p.ink2, 8.5f, 0.08f);
@@ -204,7 +202,7 @@ void TakesPage::refresh() {
 void TakesPage::paint(juce::Graphics& g) {
   const auto& p = pal();
   const auto& takes = proc_.takes;
-  sheet(g, getLocalBounds());
+  drawSheet(g, getLocalBounds());
   auto head = getLocalBounds().reduced(14).removeFromTop(20).toFloat();
   drawLabel(g, "Takes", head, juce::Justification::centredLeft, p.ink, 10.5f, 0.14f, true);
   drawLabel(g, "play runs your dry guitar through the current patch   Esc to close", head, juce::Justification::centredRight, p.ink2, 8.5f, 0.08f);
@@ -361,7 +359,7 @@ void Diagnostics::refresh() {
 
 void Diagnostics::paint(juce::Graphics& g) {
   const auto& p = pal();
-  sheet(g, getLocalBounds());
+  drawSheet(g, getLocalBounds());
   auto r = getLocalBounds().reduced(14).toFloat();
   auto head = r.removeFromTop(20);
   drawLabel(g, "Diagnostics", head, juce::Justification::centredLeft, p.ink, 10.5f, 0.14f, true);

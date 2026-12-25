@@ -30,6 +30,8 @@ target_sources(ElectricGuitar PRIVATE
   Lcd.cpp
   Overlays.cpp
   Takes.cpp
+  Band.cpp
+  Listen.cpp
   Standalone.cpp)
 
 target_compile_definitions(ElectricGuitar PUBLIC

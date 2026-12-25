@@ -67,6 +67,7 @@ class Meter : public juce::Component {
   int holdAge_ = 0;
 };
 
+void drawSheet(juce::Graphics& g, juce::Rectangle<int> bounds);   // the background of a page over the module grid
 float dbOf(float lin);
 juce::Path arcPath(juce::Point<float> c, float r, float a0, float a1);
 

@@ -7,8 +7,8 @@ namespace gxapp {
 namespace {
 constexpr int kPad = 14, kTop = 54, kLcdH = 152, kGap = 8, kFoot = 24;
 int gEditors = 0;     // message thread only
-const char* kHints = "SPACE loop   ENTER stop   R record   T tuner   M mute   TAB scene   \xe2\x86\x90 \xe2\x86\x92 patch   1-9 pick   P patches   K click   . tap   D diag";
-const char* kHostHints = "R record   T tuner   M mute   TAB scene   \xe2\x86\x90 \xe2\x86\x92 patch   1-9 pick   P patches   K click   . tap   D diag";
+const char* kHints = "SPACE loop   ENTER stop   R record   T tuner   M mute   TAB scene   \xe2\x86\x90 \xe2\x86\x92 patch   1-9 pick   P patches   G band   L listen   K click   . tap   D diag";
+const char* kHostHints = "R record   T tuner   M mute   TAB scene   \xe2\x86\x90 \xe2\x86\x92 patch   1-9 pick   P patches   G band   L listen   K click   . tap   D diag";
 }
 
 // Everything is laid out on this fixed-size component; the editor scales it.
@@ -31,7 +31,7 @@ class Editor::Content : public juce::Component {
   Editor& ed_;
 };
 
-Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p), browser_(p), takes_(p), diag_(p) {
+Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p), browser_(p), takes_(p), diag_(p), band_(p), listen_(p) {
   auto& set = proc_.settings();
   setDark(set.getBoolValue("dark", juce::Desktop::getInstance().isDarkModeActive()));
   look_->refresh();
@@ -47,9 +47,11 @@ Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p),
   content_->addChildComponent(browser_);
   content_->addChildComponent(takes_);
   content_->addChildComponent(diag_);
+  content_->addChildComponent(band_);
+  content_->addChildComponent(listen_);
   browser_.onClose = [this] { showBrowser(false); };
 
-  for (auto* b : { &prev_, &next_, &patch_, &sceneA_, &sceneB_, &save_, &rec_, &takesBtn_, &tuner_, &mute_, &audio_, &power_, &diagBtn_, &theme_ }) content_->addAndMakeVisible(*b);
+  for (auto* b : { &prev_, &next_, &patch_, &sceneA_, &sceneB_, &save_, &rec_, &takesBtn_, &bandBtn_, &listenBtn_, &tuner_, &mute_, &audio_, &power_, &diagBtn_, &theme_ }) content_->addAndMakeVisible(*b);
   prev_.px = next_.px = 14;
   theme_.px = 12;
   prev_.setTooltip("Previous patch  [Left]");
@@ -60,6 +62,8 @@ Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p),
   save_.setTooltip("Save what you hear as your own patch  [Ctrl+S]");
   rec_.setTooltip("Record the dry guitar and the finished sound  [R]");
   takesBtn_.setTooltip("Your recordings: play them through any patch");
+  bandBtn_.setTooltip("Drums and bass to play along to  [G]");
+  listenBtn_.setTooltip("Notes, chords and the key you are playing in  [L]");
   tuner_.setTooltip("Tuner  [T]");
   mute_.setTooltip("Mute the output  [M]");
   audio_.setTooltip("Audio device, sample rate and buffer size");
@@ -76,6 +80,8 @@ Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p),
   rec_.setAccent(true);
   rec_.onClick = [this] { toggleRecording(); };
   takesBtn_.onClick = [this] { showTakes(!takes_.isVisible()); };
+  bandBtn_.onClick = [this] { showBand(!band_.isVisible()); };
+  listenBtn_.onClick = [this] { showListen(!listen_.isVisible()); };
   tuner_.onClick = [this] { proc_.setTuner(!proc_.tuner()); };
   mute_.onClick = [this] { if (!proc_.tuner()) proc_.engine.setMute(!proc_.engine.muted()); };
   audio_.onClick = [this] { if (proc_.host) proc_.host->showAudioSettings(); };
@@ -127,6 +133,8 @@ void Editor::layout() {
   if (proc_.host) { put(power_, 62); put(audio_, 54, 14); }
   put(mute_, 50);
   put(tuner_, 56, 14);
+  put(listenBtn_, 56, 3);
+  put(bandBtn_, 48, 14);
   put(takesBtn_, 50, 3);
   put(rec_, 54, 14);
   put(save_, 50, 14);
@@ -147,11 +155,14 @@ void Editor::layout() {
   browser_.setBounds(grid_);
   takes_.setBounds(grid_);
   diag_.setBounds(grid_);
+  band_.setBounds(grid_);
+  listen_.setBounds(grid_);
   // four columns; a module that asks for two takes two
   const int cols = 4, rows = 4;
   const float cw = float(grid_.getWidth() - kGap * (cols - 1)) / float(cols), ch = float(grid_.getHeight() - kGap * (rows - 1)) / float(rows);
   int col = 0, row = 0;
   for (auto* c : cards_) {
+    if (c->wide() == 0) continue;               // a module with its own page instead of a card
     const int w = juce::jlimit(1, cols, c->wide());
     if (col + w > cols) { col = 0; row++; }
     c->setBounds(juce::Rectangle<float>(float(grid_.getX()) + float(col) * (cw + kGap), float(grid_.getY()) + float(row) * (ch + kGap), cw * float(w) + float(kGap * (w - 1)), ch).toNearestInt());
@@ -176,10 +187,12 @@ void Editor::syncPatch() {
 void Editor::timerCallback() {
   tick_++;
   lcd_.refresh();
-  if (!browser_.isVisible() && !takes_.isVisible() && !diag_.isVisible())
+  if (!browser_.isVisible() && !takes_.isVisible() && !diag_.isVisible() && !band_.isVisible() && !listen_.isVisible())
     for (auto* c : cards_) c->refresh();
   takes_.refresh();
   diag_.refresh();
+  band_.refresh();
+  listen_.refresh();
   if (tick_ % 6 == 0) {
     tuner_.setLit(proc_.tuner());
     mute_.setLit(proc_.engine.muted() && !proc_.tuner());
@@ -190,6 +203,8 @@ void Editor::timerCallback() {
     rec_.setText(rec ? juce::String(s / 60) + ":" + juce::String(s % 60).paddedLeft('0', 2) : juce::String("Rec"));
     takesBtn_.setLit(takes_.isVisible());
     takesBtn_.setDot(proc_.takes.playing().isNotEmpty() ? 2 : 0);
+    bandBtn_.setLit(band_.isVisible());
+    listenBtn_.setLit(listen_.isVisible());
     diagBtn_.setLit(diag_.isVisible());
     patch_.setLit(browser_.isVisible());
     juce::String status;
@@ -207,7 +222,8 @@ void Editor::timerCallback() {
 }
 
 void Editor::showPage(juce::Component* page) {
-  for (juce::Component* c : { static_cast<juce::Component*>(&browser_), static_cast<juce::Component*>(&takes_), static_cast<juce::Component*>(&diag_) }) c->setVisible(c == page);
+  for (juce::Component* c : { static_cast<juce::Component*>(&browser_), static_cast<juce::Component*>(&takes_), static_cast<juce::Component*>(&diag_),
+                              static_cast<juce::Component*>(&band_), static_cast<juce::Component*>(&listen_) }) c->setVisible(c == page);
   for (auto* c : cards_) c->setVisible(page == nullptr);
   grabKeyboardFocus();
 }
@@ -218,6 +234,8 @@ void Editor::showBrowser(bool on) {
 }
 void Editor::showDiagnostics(bool on) { if (on || diag_.isVisible()) showPage(on ? &diag_ : nullptr); }
 void Editor::showTakes(bool on) { if (on || takes_.isVisible()) showPage(on ? &takes_ : nullptr); }
+void Editor::showBand(bool on) { if (on || band_.isVisible()) showPage(on ? &band_ : nullptr); }
+void Editor::showListen(bool on) { if (on || listen_.isVisible()) showPage(on ? &listen_ : nullptr); }
 
 void Editor::toggleRecording() {
   auto& takes = proc_.takes;
@@ -261,6 +279,8 @@ bool Editor::keyPressed(const juce::KeyPress& k) {
     if (browser_.isVisible()) showBrowser(false);
     else if (takes_.isVisible()) showTakes(false);
     else if (diag_.isVisible()) showDiagnostics(false);
+    else if (band_.isVisible()) showBand(false);
+    else if (listen_.isVisible()) showListen(false);
     else if (proc_.tuner()) proc_.setTuner(false);
     return true;
   }
@@ -294,6 +314,8 @@ bool Editor::keyPressed(const juce::KeyPress& k) {
     case 'm': if (!proc_.tuner()) proc_.engine.setMute(!proc_.engine.muted()); return true;
     case 'p': showBrowser(!browser_.isVisible()); return true;
     case 'd': showDiagnostics(!diag_.isVisible()); return true;
+    case 'g': showBand(!band_.isVisible()); return true;
+    case 'l': showListen(!listen_.isVisible()); return true;
     case 'k': proc_.engine.command("tempo", 1); return true;
     case '.': proc_.tapTempo(); return true;
     case 'b': proc_.setScene(!proc_.sceneB()); return true;

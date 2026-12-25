@@ -142,8 +142,9 @@ class DrumVoice {
         if (--bursts_ == 0) for (float& d : noise_[0].dec) d = std::pow(d, 0.2f);
         burstAt_ = gap_;
       }
-      float s = 0;                                         // right-hand side of the wash
-      m += noise_[0].next(wide_ ? &s : nullptr);
+      float s = m, wash = 0;                               // the right-hand side: the same tone, another wash
+      m += noise_[0].next(wide_ ? &wash : nullptr);
+      s += wash;
       if (noise_[1].on) { const float h = noise_[1].next(nullptr); m += h; s += h; }
       if (!wide_) s = m;
       m *= fade_; s *= fade_;

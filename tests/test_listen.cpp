@@ -231,6 +231,17 @@ TEST(listen, a_melody_gives_a_key_too) {
   CHECK_MSG((ear.l.state().key == Key{ 2, false }), "%s", keyName(ear.l.state().key).c_str());
 }
 
+TEST(listen, a_rest_is_not_part_of_a_note) {
+  Ear ear;
+  ear.hear(play({ { 0.1, 0.4, { 64 } }, { 2.5, 0.4, { 64 } } }, 3.5));
+  const auto& r = ear.l.state().recent;
+  CHECK_MSG(r.size() == 2, "%d events", int(r.size()));
+  for (const auto& e : r) CHECK_MSG(e.length < 0.8, "%.2f s", e.length);
+  Ear stabs;                                                        // a chord played in stabs stays one chord
+  stabs.hear(play({ { 0.1, 0.5, grip(9, Quality::Min) }, { 1.6, 0.5, grip(9, Quality::Min) } }, 2.5));
+  CHECK_MSG(stabs.l.state().recent.size() == 1, "%d events", int(stabs.l.state().recent.size()));
+}
+
 TEST(listen, evidence_fades_with_playing_not_with_time) {
   Ear ear;
   ear.hear(progression(7, kPop, 12));

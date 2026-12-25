@@ -113,7 +113,7 @@ class Module {
   virtual bool response(const float* /*p*/, const float* /*hz*/, float* /*db*/, int /*n*/, double /*fs*/) const { return false; }
   virtual bool transfer(const float* /*p*/, const float* /*x*/, float* /*y*/, int /*n*/) const { return false; }
 
-  std::array<std::atomic<float>, 8> meter{};
+  std::array<std::atomic<float>, 9> meter{};
 };
 
 using Factory = std::unique_ptr<Module> (*)();

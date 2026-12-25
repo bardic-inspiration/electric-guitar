@@ -534,7 +534,7 @@ int cmdBandLevel(bool write) {
 
 int cmdBand(const Args& a) {
   if (a.has("level") || a.has("calibrate")) return cmdBandLevel(a.has("calibrate"));
-  const double sr = a.num("sr", 48000);
+  double sr = a.num("sr", 48000);
   Audio out;
   if (a.has("hit")) {
     static const char* const insts[] = { "KICK", "SNARE", "RIM", "CLAP", "HAT", "PEDAL", "OPEN", "RIDE", "BELL", "CRASH", "TOMHI", "TOMMID", "TOMLO", "SHAKER", "TAMB", "SWISH" };
@@ -551,6 +551,8 @@ int cmdBand(const Args& a) {
     v.strike(band::kitSpec(kit).inst[size_t(in)], in, float(a.num("vel", 9)) / 9, 0.5f, *tables, uint32_t(a.num("seed", 1)));
     v.render(out.l.data() + 480, out.r.data() + 480, room.data() + 480, out.frames() - 480);
   } else {
+    Audio in;
+    if (a.has("patch")) { in = input(a, sr); sr = in.sr; }   // a recording sets the rate
     Engine e;
     e.setLooperSeconds(1);
     e.prepare(sr);
@@ -567,14 +569,13 @@ int cmdBand(const Args& a) {
     if (a.has("bpm")) e.set("tempo.bpm", float(a.num("bpm", 120)));
     if (a.str("only") == "drums") e.set("band.basson", 0);
     if (a.str("only") == "bass") e.set("band.drumson", 0);
-    Audio in = silence(sr, barsToSeconds(e, a.num("bars", 8)));
+    if (!a.has("patch")) in = silence(sr, barsToSeconds(e, a.num("bars", 8)));
     if (a.has("patch")) {
       PatchBank bank(e);
       if (!loadBank(a, bank)) return 2;
       const int i = bank.find(a.str("patch"));
       if (i < 0) { std::fprintf(stderr, "no patch \"%s\"\n", a.str("patch").c_str()); return 2; }
       bank.apply(e, i, a.str("scene") == "b");
-      in = input(a, sr);
     }
     for (const auto& s : a.sets) applySet(e, s);
     const auto t0 = std::chrono::steady_clock::now();

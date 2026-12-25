@@ -87,7 +87,7 @@ BandDisplay::BandDisplay(Processor& p) : proc_(p), slot_(p.engine.slotIndex("ban
 
 void BandDisplay::refresh(bool visible) {
   std::vector<float> now;
-  for (int k = 0; k < 8; k++) now.push_back(meter(k));
+  for (int k = 0; k < 9; k++) now.push_back(meter(k));
   for (const char* id : { "band.beat", "band.bass", "band.prog", "band.key", "band.scale", "tempo.beats", "tempo.bpm" }) now.push_back(proc_.value(id));
   if (now == seen_) return;
   seen_ = now;
@@ -105,9 +105,11 @@ void BandDisplay::paint(juce::Graphics& g) {
   const bool going = state > 0 && meter(3) >= 0;
   const auto& beat = band::beats()[size_t(going ? int(meter(3)) : pick("band.beat", int(band::beats().size())))];
   const auto& bass = band::basses()[size_t(going ? int(meter(4)) : pick("band.bass", int(band::basses().size())))];
-  const auto& prog = band::progressions()[size_t(pick("band.prog", int(band::progressions().size())))];
-  const int key = pick("band.key", 12);
-  const bool minor = proc_.value("band.scale") > 0.5f, count = state > 0 && !going;
+  const bool heard = going && meter(8) >= 0;                                // chords wait for the bar line too: show what sounds
+  const int harmony = heard ? int(meter(8)) : (pick("band.prog", int(band::progressions().size())) * 12 + pick("band.key", 12)) * 2 + (proc_.value("band.scale") > 0.5f ? 1 : 0);
+  const auto& prog = band::progressions()[size_t(harmony / 24)];
+  const int key = harmony / 2 % 12;
+  const bool minor = harmony % 2 == 1, count = state > 0 && !going;
   const int beatsPerBar = juce::jlimit(1, 12, int(std::lround(proc_.value("tempo.beats"))));
   const int packed = going ? int(meter(2)) : 0, drumBar = packed % 64, bassBar = packed / 64, progBar = going ? int(meter(5)) : 0;
   const int here = drumBar % 2;                                             // which of the two bars on show is playing
@@ -238,13 +240,14 @@ void BandPage::pickStyle(int i) {
   proc_.setValue("band.kit", 0);
   proc_.setValue("band.tone", 0);
   const auto& m = proc_.engine.module(slot_).meter;
-  if (m[0].load() > 1.5f) { bpmNext_ = s.bpm; pos_ = m[1].load(); }      // the tempo changes with the beat, on the bar line
+  if (m[0].load() > 1.5f) { bpmNext_ = s.bpm; bpmWas_ = proc_.value("tempo.bpm"); pos_ = m[1].load(); }      // the tempo changes with the beat, on the bar line
   else { bpmNext_ = 0; proc_.setValue("tempo.bpm", s.bpm); }
 }
 
 void BandPage::refresh() {
   const auto& m = proc_.engine.module(slot_).meter;
   const auto get = [&m](int k) { return int(m[size_t(k)].load(std::memory_order_relaxed)); };
+  if (bpmNext_ > 0 && proc_.value("tempo.bpm") != bpmWas_) bpmNext_ = 0;       // set by hand since: that one stands
   if (bpmNext_ > 0) {
     const float pos = m[1].load();
     if (get(0) != 2 || pos < pos_) { proc_.setValue("tempo.bpm", bpmNext_); bpmNext_ = 0; }

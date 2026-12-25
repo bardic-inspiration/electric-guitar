@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <juce_audio_utils/juce_audio_utils.h>
+#include "band/patterns.h"
 #include "Editor.h"
 #include "Processor.h"
 #include "analysis.h"
@@ -426,6 +427,18 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
       proc_->selectPatch(3);
       check(run(1500) && state() == 2 && proc_->value("band.beat") == 5.0f, "the band plays on through a patch change");
       check(paint(), "paint band");
+      const auto tempoAfter = [&](int style, float byHand) {     // the tempo past the bar line after picking a style
+        proc_->setValue("tempo.bpm", 100.0f);
+        run(20);
+        e->bandPage().pickStyle(style);
+        if (byHand > 0) proc_->setValue("tempo.bpm", byHand);
+        for (int k = 0; k < 60; k++) { run(30); e->bandPage().refresh(); }
+        return proc_->value("tempo.bpm");
+      };
+      const int last = int(gx::band::styles().size()) - 1;
+      check(std::abs(tempoAfter(last, 0) - gx::band::styles()[size_t(last)].bpm) < 0.1f, "a style brings its tempo");
+      check(std::abs(tempoAfter(0, 97) - 97) < 0.1f, "a tempo set by hand after picking a style stands");
+      proc_->setValue("band.beat", 5.0f);
       juce::MemoryBlock kept;
       proc_->getStateInformation(kept);
       proc_->setValue("band.beat", 0.0f);

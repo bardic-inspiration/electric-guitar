@@ -51,11 +51,11 @@ class BandPage : public juce::Component {
   void resized() override;
   void useKey(int tonic, bool minor);           // C = 0
   void toggle();                                // play / stop
+  void pickStyle(int i);
   bool playing() const;                         // or counting in
 
  private:
   int choice(const char* id) const { return int(std::lround(proc_.value(id))); }
-  void pickStyle(int i);
   Processor& proc_;
   const int slot_;
   BandDisplay display_;
@@ -65,6 +65,7 @@ class BandPage : public juce::Component {
   juce::OwnedArray<Knob> knobs_;                // tempo, count, fills, click; drums level, kit; bass level, tone
   juce::Rectangle<int> drumHead_, bassHead_;
   float bpmNext_ = 0;                           // a style's tempo, waiting for the bar line with the rest of it
+  float bpmWas_ = 0;                            // the tempo when it was picked
   float pos_ = 0;                               // in the bar, when last seen
   bool wasMinor_ = false;
 };

@@ -219,6 +219,7 @@ Pattern lanes(const char* text, const char* name) {
 Line notes(const char* text, const char* name) {
   Line line;
   double at = 0;
+  bool afterRest = false;
   for (const char* p = text; *p;) {
     while (*p == ' ') p++;
     if (!*p) break;
@@ -246,6 +247,9 @@ Line notes(const char* text, const char* name) {
     if (len <= 0) bad("a note needs a length", name);
     n.at = float(at); n.len = float(len * gate);
     at += len;
+    // a slide or a hammer-on needs the note before it still sounding: no lift in between
+    if (n.join && !line.notes.empty() && !afterRest) { line.notes.back().len = n.at - line.notes.back().at; line.notes.back().tied = true; }
+    afterRest = rest;
     if (!rest) line.notes.push_back(n);
   }
   if (at < 16 || std::fmod(at, 16.0) != 0) bad("a line must be whole bars", name);

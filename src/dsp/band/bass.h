@@ -35,6 +35,7 @@ class BassVoice {
  public:
   void prepare(double fs) {
     fs_ = fs;
+    warm();                                                // built here, not at the first note
     for (String& s : str_) { s.a.resize(int(fs / 38)); s.b.resize(int(fs / 38)); }
     hp_.set(Bq::Highpass, 32, -3, 0, fs);
     attack_ = tcCoef(0.004, fs); release_ = tcCoef(0.16, fs);

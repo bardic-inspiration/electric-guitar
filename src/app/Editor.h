@@ -22,6 +22,7 @@ class Editor : public juce::AudioProcessorEditor, private juce::Timer, private j
   void showBand(bool on);
   void showListen(bool on);
   ListenPage& listenPage() { return listen_; }
+  BandPage& bandPage() { return band_; }
   void setTheme(bool dark);
 
  private:

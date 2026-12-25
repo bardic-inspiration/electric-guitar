@@ -291,6 +291,60 @@ TEST(band, changes_land_on_the_bar_line) {
   CHECK(meterOf(e, "band", 4) == 14);
 }
 
+TEST(band, slides_and_hammer_ons_find_the_string_sounding) {
+  int joins = 0;
+  for (const auto& b : band::basses())
+    for (const band::Line* l : { &b.line, &b.minorLine })
+      for (size_t i = 1; i < l->notes.size(); i++) {
+        const band::Note &n = l->notes[i], &before = l->notes[i - 1];
+        if (!n.join) continue;
+        joins++;
+        CHECK_MSG(before.tied && std::abs(before.at + before.len - n.at) < 1e-4, "%s lifts before the note at %g", b.name.c_str(), double(n.at));
+      }
+  CHECK(joins >= 4);
+}
+
+TEST(band, nothing_changes_before_the_bar_line) {
+  // brushes, then a rock kit asked for on the first beat: until the bar line not a sample may differ
+  const auto play = [](bool change) {
+    Engine e;
+    quietRig(e);
+    e.set("tempo.bpm", 120); e.set("band.beat", float(beatNamed("Feather"))); e.set("band.prog", 0); e.set("band.key", 0); e.set("band.scale", 0);
+    e.command("band", 2);
+    Audio y = run(e, 0.4);
+    const float before = meterOf(e, "band", 8);
+    if (change) { e.set("band.beat", float(beatNamed("Rush"))); e.set("band.prog", 3); e.set("band.key", 5); e.set("band.scale", 1); }
+    const Audio z = run(e, 1.5);                           // the bar ends at 2 s
+    CHECK(meterOf(e, "band", 8) == before);
+    y.l.insert(y.l.end(), z.l.begin(), z.l.end());
+    run(e, 0.3);
+    CHECK(meterOf(e, "band", 8) == (change ? (3 * 12 + 5) * 2 + 1 : 0));
+    return y;
+  };
+  const Audio a = play(false), b = play(true);
+  float d = 0;
+  for (size_t i = 0; i < a.l.size(); i++) d = std::max(d, std::abs(a.l[i] - b.l[i]));
+  CHECK_MSG(d == 0 && peak(a.l) > 0.01f, "differs by %g", double(d));
+}
+
+TEST(band, a_stop_in_a_fill_leaves_nothing_for_the_next_start) {
+  const auto start = [](double stop) {
+    Engine e;
+    quietRig(e);
+    e.set("tempo.bpm", 120); e.set("band.fill", 1); e.set("band.beat", float(beatNamed("Straight Rock")));
+    e.command("band", 2);
+    run(e, stop);
+    CHECK(meterOf(e, "band", 7) == (stop > 7 ? 1 : 0));
+    e.command("band", 3);
+    run(e, 1);
+    CHECK(meterOf(e, "band", 7) == 0);
+    e.command("band", 2);
+    return run(e, 0.45);
+  };
+  const double plain = rms(start(3.4).l), fill = rms(start(7.4).l);      // 7.4 s: the last beats of bar four
+  CHECK_MSG(std::abs(plain - fill) < 0.1, "%.1f dB after a bar, %.1f dB after a fill", plain, fill);
+}
+
 TEST(band, a_loop_recorded_over_it_is_in_time) {
   Engine e;
   quietRig(e);
@@ -442,6 +496,22 @@ TEST(band, beats_and_basslines_are_equally_loud) {
     const double l = loudness(run(e, 8 * 60.0 / 110));
     CHECK_MSG(std::abs(l - kBassTarget) < 2.0, "%s is at %.1f LUFS (gx band --calibrate)", band::basses()[b].name.c_str(), l);
   }
+}
+
+TEST(band, a_ride_rings_on_both_sides) {
+  const auto tables = band::NoiseTables::get(48000);
+  for (int k = 0; k < band::kKits; k++)
+    for (int i : { int(band::Ride), int(band::Bell) }) {
+      const band::Spec& s = band::kitSpec(k).inst[size_t(i)];
+      if (!s.wide || s.tone[0].hz <= 0) continue;             // the drum machine's ride is all noise
+      std::vector<float> l(24000, 0.0f), r = l, room = l;
+      band::DrumVoice v;
+      v.strike(s, i, 1, 0.5f, *tables, 3);
+      v.render(l.data(), r.data(), room.data(), int(l.size()));
+      const double pan = (double(s.pan) + 1) * kPi / 4, want = 20 * std::log10(std::tan(pan));
+      const double got = bandDb(r, double(s.tone[0].hz), 48000, 0.05) - bandDb(l, double(s.tone[0].hz), 48000, 0.05);
+      CHECK_MSG(std::abs(got - want) < 3, "%s / %d: right %.1f dB against left, want %.1f", band::kitName(k), i, got, want);
+    }
 }
 
 TEST(band, every_drum_speaks_and_dies_away) {

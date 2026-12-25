@@ -84,6 +84,8 @@ class Band final : public Module {
     busAtk_ = tcCoef(0.007, fs_); busRel_ = tcCoef(0.11, fs_);
     fadeOut_ = float(1 / (0.09 * fs_)); fadeIn_ = float(1 / (0.002 * fs_));
     want_ = playing_ = false; wasRolling_ = false;
+    filling_ = crash_ = false;
+    fills(); kitSpec(0);                                   // tables built on first use: not on the audio thread
     reset();
   }
   // Clears what sounds but keeps the place in the song: the engine also calls this to recover from
@@ -172,6 +174,7 @@ class Band final : public Module {
 
   void halt() {
     want_ = playing_ = starting_ = false;
+    filling_ = crash_ = false;
     queued_ = 0;
     low_.stop();
     for (DrumVoice& v : voices_) if (v.active()) v.choke(30, fs_);
@@ -245,10 +248,11 @@ class Band final : public Module {
       bars_++; beatBar_++; bassBar_++; progBar_++;
       crash_ = filling_;
       filling_ = false;
-      if (beat_ != sounding_.beat) { beatBar_ = 0; useKit(); }
+      if (beat_ != sounding_.beat) beatBar_ = 0;
       if (bass_ != sounding_.bass) bassBar_ = 0;
       if (prog_ != sounding_.prog || key_ != sounding_.key || minor_ != sounding_.minor) progBar_ = 0;
       sounding_ = { beat_, bass_, prog_, key_, minor_ };
+      useKit();
       if (crash_ && !beats()[size_t(sounding_.beat)].crash) crash_ = false;
       fillFrom_ = fillEvery_ && (bars_ + 1) % fillEvery_ == 0 ? std::max(1, bar_ - 2) : bar_;
     }
@@ -313,7 +317,7 @@ class Band final : public Module {
   // ---- the players
 
   void useKit() {
-    const int k = kitChoice_ >= 0 ? kitChoice_ : int(beats()[size_t(beat_)].kit);
+    const int k = kitChoice_ >= 0 ? kitChoice_ : int(beats()[size_t(sounding_.beat)].kit);
     if (k == kit_) return;
     kit_ = k;
     const KitSpec& s = kitSpec(k);
@@ -370,6 +374,7 @@ class Band final : public Module {
     put(5, float(std::max(0, progBar_)));
     put(6, t.bpm);
     put(7, filling_ ? 1.0f : 0.0f);
+    put(8, want_ && sounding_.prog >= 0 ? float((sounding_.prog * 12 + sounding_.key) * 2 + (sounding_.minor ? 1 : 0)) : -1.0f);
   }
 
   static constexpr double kLookMs = 14;                    // how early a hit may be

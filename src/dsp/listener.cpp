@@ -6,6 +6,7 @@ namespace gx {
 
 namespace {
 constexpr double kPause = 3;                 // seconds: what comes after is a new start
+constexpr double kRest = 0.12;               // seconds of silence between two notes, rather than a flicker
 constexpr double kForget = 150;              // seconds of listening an event is kept
 constexpr size_t kMost = 96;
 constexpr double kBeat = 0.45;               // seconds: a chord shorter than this is not part of a progression
@@ -85,7 +86,9 @@ void Listener::remember() {
   const Heard& h = s_.now;
   if (quiet_ > kPause) first_ = true;
   Memory* last = events_.empty() ? nullptr : &events_.back();
-  const bool near = last && quiet_ < kPause && unnamed_ < 0.6;
+  // a note struck again after a rest is a new note; a chord played in stabs stays one chord of the progression
+  const bool again = last && quiet_ > kRest && h.kind != Heard::Kind::Chord && last->what.kind != Heard::Kind::Chord;
+  const bool near = last && quiet_ < kPause && unnamed_ < 0.6 && !again;
   const bool on = near && (h.same(last->what) || alike(h, last->what) || std::any_of(last->names.begin(), last->names.end(), [&](const auto& n) { return h.same(n.first); }));
   if (!on) {
     if (last && last->length < least(last->what)) events_.pop_back();      // a stumble on the way from one to the next

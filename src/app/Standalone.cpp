@@ -3,7 +3,7 @@
 // the device you chose.
 //
 //   "Electric Guitar" [--patch <name>] [--dark | --light] [--list-devices]
-//                     [--screenshot <file.png> [--view browser|takes|diag|tuner] [--scene b]]
+//                     [--screenshot <file.png> [--view browser|takes|diag|tuner|band|listen] [--scene b] [--scale 2]]
 //                     [--selftest]     drive every patch, key and page without a sound card; exit 0 if all is well
 #include <juce_core/system/juce_TargetPlatform.h>
 
@@ -23,10 +23,43 @@ namespace gxapp {
 using gx::LogLevel;
 using gx::logf;
 
+// The native title bar stays (it brings the system's own snapping and menus) but takes the panel's
+// colours where the system lets it: Windows 11, and the dark one on Windows 10.
+static void tintTitleBar([[maybe_unused]] juce::Component& window) {
+#if JUCE_WINDOWS
+  static juce::DynamicLibrary dwm("dwmapi.dll");
+  using Set = long(__stdcall*)(void*, unsigned long, const void*, unsigned long);
+  const auto set = reinterpret_cast<Set>(dwm.getFunction("DwmSetWindowAttribute"));
+  void* const hwnd = window.getWindowHandle();
+  if (set == nullptr || hwnd == nullptr) return;
+  const auto bgr = [](juce::Colour c) { return (unsigned long)(c.getRed() | c.getGreen() << 8 | c.getBlue() << 16); };
+  const int dark = isDark() ? 1 : 0;
+  const unsigned long bar = bgr(isDark() ? pal().bg : pal().panel), text = bgr(pal().ink);
+  set(hwnd, 20, &dark, 4);      // DWMWA_USE_IMMERSIVE_DARK_MODE
+  set(hwnd, 35, &bar, 4);        // DWMWA_CAPTION_COLOR
+  set(hwnd, 36, &text, 4);      // DWMWA_TEXT_COLOR
+#endif
+}
+
+// The audio settings, on a plate like everything else.
+class AudioSheet : public juce::Component {
+ public:
+  explicit AudioSheet(juce::AudioDeviceManager& dm) : sel_(dm, 1, 2, 2, 2, true, false, true, false) {
+    addAndMakeVisible(sel_);
+    setSize(540, 460);
+  }
+  void paint(juce::Graphics& g) override { fillSteel(g, getLocalBounds().toFloat(), 0, pal().panel); }
+  void resized() override { sel_.setBounds(getLocalBounds().reduced(10)); }
+  void parentHierarchyChanged() override { if (auto* w = getTopLevelComponent(); w != this) tintTitleBar(*w); }
+
+ private:
+  juce::AudioDeviceSelectorComponent sel_;
+};
+
 class MainWindow : public juce::DocumentWindow {
  public:
   explicit MainWindow(Processor& p)
-      : juce::DocumentWindow("Electric Guitar", pal().panel, juce::DocumentWindow::minimiseButton | juce::DocumentWindow::closeButton), proc_(p) {
+      : juce::DocumentWindow("Electric Guitar", pal().bg, juce::DocumentWindow::minimiseButton | juce::DocumentWindow::closeButton), proc_(p) {
     setUsingNativeTitleBar(true);
     editor_.reset(dynamic_cast<Editor*>(p.createEditorAndMakeActive()));
     setContentNonOwned(editor_.get(), true);
@@ -34,7 +67,9 @@ class MainWindow : public juce::DocumentWindow {
     setResizeLimits(int(Editor::kW * 0.6), int(Editor::kH * 0.6), int(Editor::kW * 2.5), int(Editor::kH * 2.5));
     if (auto* c = getConstrainer()) c->setFixedAspectRatio(double(Editor::kW) / double(Editor::kH));
     centreWithSize(getWidth(), getHeight());
+    tintTitleBar(*this);
   }
+  void lookAndFeelChanged() override { juce::DocumentWindow::lookAndFeelChanged(); if (isOnDesktop()) tintTitleBar(*this); }     // the theme was switched
   ~MainWindow() override {
     clearContentComponent();
     if (editor_) proc_.editorBeingDeleted(editor_.get());
@@ -106,9 +141,10 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
         if (view == "tuner") proc_->setTuner(true);
       }
       playDemo(view == "tuner", view == "band");
-      juce::Timer::callAfterDelay(900, [this, shot] {
+      const float scale = option("--scale").isNotEmpty() ? juce::jlimit(0.5f, 5.0f, option("--scale").getFloatValue()) : 2.0f;
+      juce::Timer::callAfterDelay(900, [this, shot, scale] {
         if (auto* e = window_ ? window_->editor() : nullptr) {
-          const juce::Image img = e->createComponentSnapshot(e->getLocalBounds(), true, 2.0f);
+          const juce::Image img = e->createComponentSnapshot(e->getLocalBounds(), true, scale);
           juce::File out = juce::File::getCurrentWorkingDirectory().getChildFile(shot);
           out.deleteFile();
           juce::FileOutputStream os(out);
@@ -161,10 +197,8 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
     logf(LogLevel::Info, "audio", on ? "power on" : "power off");
   }
   void showAudioSettings() override {
-    auto* sel = new juce::AudioDeviceSelectorComponent(dm_, 1, 2, 2, 2, true, false, true, false);
-    sel->setSize(520, 440);
     juce::DialogWindow::LaunchOptions o;
-    o.content.setOwned(sel);
+    o.content.setOwned(new AudioSheet(dm_));
     o.dialogTitle = "Audio";
     o.dialogBackgroundColour = pal().panel;
     o.escapeKeyTriggersCloseButton = true;

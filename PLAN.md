@@ -11,7 +11,7 @@ The port is written. `README.md` describes what exists and how to build it; this
 | 3. Core modules | Done: IN, OUT, limiter, noise, comp, EQ, filter. Gate, compressor, limiter and filter match the web worklets sample for sample (tested under Node). |
 | 4. Drive and cab | Done. Drive keeps the web modes and adds Rat, gated and octave fuzz. Cab is a filter model with eight voicings, not convolution. |
 | 5. Time-based effects | Done: mod, delay, reverb, tempo and metronome. Reverb is an algorithmic feedback delay network, not `dsp::Convolution`. |
-| 6. Patches and UI | Done: the 13 web patches as JSON ("Classic" bank) plus 53 new ones; panel in the web version's style. |
+| 6. Patches and UI | Done: the 13 web patches as JSON ("Classic" bank) plus 53 new ones; panel in the web version's style, since redrawn (see README, "Reading the panel"). |
 | 7. Polish | Tuner, device auto-pick and footswitch keys done. **No installer.** |
 
 Added beyond the plan: an amp module (six models with circuit-derived tone stacks), a pitch shifter, a looper, shimmer reverb, A/B scenes per patch, loudness-levelled patches, MIDI program change and scene switching, a patch browser, user patches, a self-test mode and screenshot mode for the app.

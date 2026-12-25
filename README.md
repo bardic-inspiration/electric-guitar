@@ -2,7 +2,7 @@
 
 A guitar processor: plug in, pick a sound, play. Fifteen modules from input trim to looper, 66 patches, a tuner and a metronome, as a **standalone app** (ASIO on Windows) and a **VST3 plugin**, built from one C++ codebase. The original browser version is still here and is described at the end.
 
-![The panel](docs/img/panel.png)
+![The panel](docs/img/panel-dark.png)
 
 ## Get it running (Windows)
 
@@ -85,6 +85,18 @@ All patches are levelled to the same loudness, so switching never jumps in volum
 
 **MIDI:** program change selects a patch, CC 64 selects the scene (≥ 64 = B), CC 80 is the looper's main button, CC 81 stops it.
 
+## Reading the panel
+
+A radio console at midnight: brushed steel, black keys and knobs, and one lit window. Lamplight means something is live: a module that is on, a level, the trace, the knob in your hand. Red means recording, muted, clipped or failed. Everything else is set and standing still.
+
+- **The dial.** The patches of the current bank are its stations and the needle stands at the one you hear. Click a station to go there; `1`–`9` count from the left. While the tuner is up, the dial is the tuner's.
+- **The chain** under it: a bright tag over a lit bar is on. Click to switch.
+- The key at the far right of the toolbar changes between midnight and daylight.
+
+![The patch browser](docs/img/patches.png)
+
+![By day](docs/img/panel.png)
+
 ## Recording yourself
 
 **REC** (or `R`) starts and stops a take. **TAKES** lists them: click one to loop your dry guitar through the current patch, so you can change patches and turn knobs while it plays; click the note to say which guitar and pickup it was. Each take is three files in `Music/Electric Guitar`:
@@ -142,7 +154,7 @@ scripts/check.sh
 | `gx level` | Loudness of every patch; `scripts/level.py` writes the trims back into `patches/factory.json` |
 | `gx_tests patches.golden --update` | Accept the current sound as the new reference after a deliberate change |
 | `"Electric Guitar" --selftest` | Drive the whole app without a sound card |
-| `"Electric Guitar" --screenshot panel.png --patch "Glass"` | Render the panel to a file |
+| `"Electric Guitar" --screenshot panel.png --patch "Glass"` | Render the panel to a file; `--view browser` for a page, `--light`, `--scale 1` |
 
 ```
 src/dsp/            the whole signal path: plain C++20, no dependencies
@@ -165,7 +177,7 @@ tools/gx.cpp        the offline tool
 
 - **JUCE 9** is dual-licensed: AGPLv3 or a commercial JUCE licence. Building and playing this yourself is fine either way. If you distribute the app or plugin, you must either comply with the AGPLv3 (which means publishing the source under it) or hold a commercial JUCE licence.
 - The **ASIO SDK** bundled with JUCE is under the Steinberg ASIO licence or GPLv3; the same applies to distributing a build with ASIO enabled. "ASIO" is a trademark of Steinberg.
-- **JetBrains Mono** (the panel's typeface, in `assets/fonts`) is under the SIL Open Font License.
+- **Barlow Semi Condensed** (the panel's typeface, in `assets/fonts`) is under the SIL Open Font License.
 
 ---
 

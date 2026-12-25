@@ -19,12 +19,13 @@ juce_add_binary_data(gx_assets
   NAMESPACE gxassets
   HEADER_NAME "Assets.h"
   SOURCES
-    ${CMAKE_SOURCE_DIR}/assets/fonts/JetBrainsMono-Medium.ttf
-    ${CMAKE_SOURCE_DIR}/assets/fonts/JetBrainsMono-Bold.ttf)
+    ${CMAKE_SOURCE_DIR}/assets/fonts/BarlowSemiCondensed-Medium.ttf
+    ${CMAKE_SOURCE_DIR}/assets/fonts/BarlowSemiCondensed-SemiBold.ttf)
 
 target_sources(ElectricGuitar PRIVATE
   Processor.cpp
   Editor.cpp
+  Theme.cpp
   Widgets.cpp
   ModuleCard.cpp
   Lcd.cpp

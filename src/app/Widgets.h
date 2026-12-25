@@ -18,6 +18,7 @@ class Knob : public juce::Component, public juce::SettableTooltipClient {
   void mouseUp(const juce::MouseEvent&) override;
   void mouseDoubleClick(const juce::MouseEvent&) override;
   void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+  void setOff(bool b) { if (b != off_) { off_ = b; repaint(); } }    // its module is bypassed
   bool onLcd = false;                     // drawn on the dark display instead of the panel
 
  private:
@@ -27,11 +28,12 @@ class Knob : public juce::Component, public juce::SettableTooltipClient {
   const int param_;
   const gx::ParamDef& def_;
   float shown_ = -1e9f, startNorm_ = 0, wheel_ = 0;
-  juce::String label_, text_;
-  bool dim_ = false, dragging_ = false, moved_ = false;
+  juce::String label_, text_;             // text_: as printed under the dial
+  bool dim_ = false, off_ = false, dragging_ = false, moved_ = false;
 };
 
-// Outlined button with a small-caps label; `lit` fills it.
+// A key. `lit` fills it: with bare steel for a page or an option that is chosen, with lamplight if
+// it is an accent, red if it is an alert. A text that ends in a down arrow opens a menu.
 class Btn : public juce::Component, public juce::SettableTooltipClient {
  public:
   explicit Btn(juce::String text = {}) : text_(std::move(text)) { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
@@ -40,8 +42,12 @@ class Btn : public juce::Component, public juce::SettableTooltipClient {
   void setLit(bool b) { if (b != lit_) { lit_ = b; repaint(); } }
   void setDot(int d) { if (d != dot_) { dot_ = d; repaint(); } }    // 0 none, 1 idle, 2 accent
   void setAccent(bool b) { if (b != accent_) { accent_ = b; repaint(); } }
+  void setQuiet(bool b) { if (b != quiet_) { quiet_ = b; repaint(); } }     // belongs to something switched off
+  void setAlert(bool b) { if (b != alert_) { alert_ = b; repaint(); } }
   bool lit() const { return lit_; }
   bool onLcd = false, round = false;
+  bool joinL = false, joinR = false;      // part of a row of keys without gaps
+  std::function<void(juce::Graphics&, juce::Rectangle<float>, juce::Colour)> icon;    // instead of the text
   float px = 9.5f;
   void paint(juce::Graphics&) override;
   void mouseDown(const juce::MouseEvent&) override { down_ = true; repaint(); }
@@ -51,7 +57,7 @@ class Btn : public juce::Component, public juce::SettableTooltipClient {
 
  private:
   juce::String text_;
-  bool lit_ = false, down_ = false, over_ = false, accent_ = false;
+  bool lit_ = false, down_ = false, over_ = false, accent_ = false, alert_ = false, quiet_ = false;
   int dot_ = 0;
 };
 
@@ -69,6 +75,7 @@ class Meter : public juce::Component {
 
 void drawSheet(juce::Graphics& g, juce::Rectangle<int> bounds);   // the background of a page over the module grid
 float dbOf(float lin);
+juce::String number(float v, int decimals);                        // with a proper minus, and none on a zero
 juce::Path arcPath(juce::Point<float> c, float r, float a0, float a1);
 
 }  // namespace gxapp

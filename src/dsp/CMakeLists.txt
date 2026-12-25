@@ -13,6 +13,10 @@ add_library(gx_dsp STATIC
   json.cpp
   patches.cpp
   tuner.cpp
+  notes.cpp
+  chords.cpp
+  key.cpp
+  listener.cpp
   log.cpp
   analysis.cpp
   offline.cpp

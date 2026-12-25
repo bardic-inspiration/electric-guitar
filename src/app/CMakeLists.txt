@@ -29,6 +29,7 @@ target_sources(ElectricGuitar PRIVATE
   ModuleCard.cpp
   Lcd.cpp
   Overlays.cpp
+  Takes.cpp
   Standalone.cpp)
 
 target_compile_definitions(ElectricGuitar PUBLIC
@@ -52,6 +53,7 @@ target_link_libraries(ElectricGuitar
     gx_assets
     juce::juce_audio_utils
     juce::juce_audio_devices
+    juce::juce_audio_formats
     juce::juce_audio_processors
     juce::juce_gui_basics
     juce::juce_gui_extra

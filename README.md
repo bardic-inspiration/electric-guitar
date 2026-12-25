@@ -76,6 +76,7 @@ All patches are levelled to the same loudness, so switching never jumps in volum
 | `←` `→` | Previous / next patch |
 | `1`–`9`, `0` | Patch 1–10 of the current bank (for USB footswitches that send number keys) |
 | `P` | Patch browser |
+| `R` | Start / stop recording a take |
 | `T` | Tuner (mutes the output while it is up) |
 | `M` | Mute |
 | `K` / `.` | Metronome start-stop / tap tempo |
@@ -83,6 +84,18 @@ All patches are levelled to the same loudness, so switching never jumps in volum
 | `Ctrl+S` | Save patch |
 
 **MIDI:** program change selects a patch, CC 64 selects the scene (≥ 64 = B), CC 80 is the looper's main button, CC 81 stops it.
+
+## Recording yourself
+
+**REC** (or `R`) starts and stops a take. **TAKES** lists them: click one to loop your dry guitar through the current patch, so you can change patches and turn knobs while it plays; click the note to say which guitar and pickup it was. Each take is three files in `Music/Electric Guitar`:
+
+| File | |
+|---|---|
+| `... dry.wav` | The guitar as the effects receive it: selected input, after the input trim, before everything else. Mono, 32-bit float |
+| `... wet.wav` | What came out, metronome and looper included. Stereo, 24-bit. Muting the output does not silence it |
+| `... .json` | Patch and scene, every setting at the start, patch changes on the way, peak level, whether the input clipped, your note |
+
+The dry file is the one that matters for refining tones: `gx render --patch "Reptilia" --in "... dry.wav" --out out.wav` plays it through any patch, including ones that do not exist yet. Aim for a dry peak of −18 to −6 dB. A take ends by itself after 10 minutes, or when the sample rate changes.
 
 ## Latency
 
@@ -98,7 +111,7 @@ Processing cost where it was built (one core of a 2.1 GHz Xeon, 64-sample blocks
 
 Verified here, on Linux:
 
-- 56 tests pass: the building blocks, each module, engine invariants (limiter ceiling, identical output at any buffer size, click-free bypass, random knob-twisting, recovery from garbage input), every patch for safety and loudness, golden fingerprints of every patch, and sample-level parity with the web version's worklets (gate, compressor, limiter, envelope filter, modulation) run under Node.
+- 62 tests pass: the building blocks, each module, recording (a dry take replayed through its patch gives the recorded sound), engine invariants (limiter ceiling, identical output at any buffer size, click-free bypass, random knob-twisting, recovery from garbage input), every patch for safety and loudness, golden fingerprints of every patch, and sample-level parity with the web version's worklets (gate, compressor, limiter, envelope filter, modulation) run under Node.
 - The standalone app starts, draws every page in both themes, and passes its own `--selftest` (every patch and scene through the audio path, every shortcut, save / reload / delete of a user patch, state round trip).
 - The VST3 passes [pluginval](https://github.com/Tracktion/pluginval) at strictness 10.
 
@@ -136,8 +149,9 @@ src/dsp/            the whole signal path: plain C++20, no dependencies
   core/             filters, oversampling, waveshapers, delay lines, tone stack, pitch shifter, limiter
   modules/*.cpp     one file per module; the build picks them up by name
   engine.*          chain, bypass crossfades, limiter, metering, CPU accounting, latency probe
+  recorder.*        takes: lock-free ring and the thread that writes the files
   patches.*         patch format and bank;  tuner.*  YIN;  log.*  lock-free logger
-src/app/            JUCE: Processor (plugin), Editor and widgets (panel), Standalone (device handling)
+src/app/            JUCE: Processor (plugin), Editor and widgets (panel), Takes (recordings), Standalone (device handling)
 patches/factory.json  the factory bank, embedded at build time
 tests/              unit, safety, golden, fuzz and web-parity tests
 tools/gx.cpp        the offline tool

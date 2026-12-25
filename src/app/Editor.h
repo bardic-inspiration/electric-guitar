@@ -16,6 +16,7 @@ class Editor : public juce::AudioProcessorEditor, private juce::Timer, private j
   bool keyPressed(const juce::KeyPress&) override;
   void showBrowser(bool on);
   void showDiagnostics(bool on);
+  void showTakes(bool on);
   void setTheme(bool dark);
 
  private:
@@ -24,6 +25,8 @@ class Editor : public juce::AudioProcessorEditor, private juce::Timer, private j
   void changeListenerCallback(juce::ChangeBroadcaster*) override { syncPatch(); }
   void syncPatch();
   void savePatch();
+  void showPage(juce::Component* page);         // null: the modules
+  void toggleRecording();
   void layout();
   void looper(int code);
 
@@ -34,8 +37,10 @@ class Editor : public juce::AudioProcessorEditor, private juce::Timer, private j
   Lcd lcd_;
   juce::OwnedArray<ModuleCard> cards_;
   PatchBrowser browser_;
+  TakesPage takes_;
   Diagnostics diag_;
   Btn prev_{ juce::String::fromUTF8("\xe2\x80\xb9") }, next_{ juce::String::fromUTF8("\xe2\x80\xba") }, patch_, sceneA_{ "A" }, sceneB_{ "B" }, save_{ "Save" };
+  Btn rec_{ "Rec" }, takesBtn_{ "Takes" };
   Btn tuner_{ "Tuner" }, mute_{ "Mute" }, audio_{ "Audio" }, power_{ "PWR" }, diagBtn_{ "Diag" }, theme_{ juce::String::fromUTF8("\xe2\x97\x90") };
   juce::Rectangle<int> grid_;
   int tick_ = 0;

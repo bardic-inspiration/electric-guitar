@@ -84,6 +84,7 @@ Processor::Processor()
     jassert(params_.back() && raw_.back());
   }
   looper_ = engine.slotIndex("looper");
+  trim_ = engine.paramIndex("in.gain");
   std::string err;
   if (!bank.loadFactory(&err)) logf(LogLevel::Error, "patches", "factory bank: %s", err.c_str());
   loadUserPatches();
@@ -92,7 +93,10 @@ Processor::Processor()
   startTimerHz(20);
 }
 
-Processor::~Processor() { stopTimer(); }
+Processor::~Processor() {
+  stopTimer();
+  takes.stopRecording();         // while the engine and the patch are still there
+}
 
 bool Processor::isBusesLayoutSupported(const BusesLayout& l) const {
   const auto in = l.getMainInputChannelSet(), out = l.getMainOutputChannelSet();
@@ -143,6 +147,7 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
       else if (numIn > 0) scratch_.copyFrom(c, 0, scratch_, 0, 0, k);
       else scratch_.clear(c, 0, k);
     }
+    takes.fillInput(scratch_.getWritePointer(0), scratch_.getWritePointer(1), k, value(trim_));
     float* out[2] = { buffer.getWritePointer(0) + pos, numOut > 1 ? buffer.getWritePointer(1) + pos : scratch_.getWritePointer(1) };
     // with a single output channel the right side goes to scratch (it is read before it is written)
     engine.process(in, juce::jmax(1, numIn), out, 2, k);
@@ -305,6 +310,7 @@ void Processor::timerCallback() {
   const int prog = midiProgram_.exchange(-1), scene = midiScene_.exchange(-1);
   if (prog >= 0 && prog < bank.size()) selectPatch(prog);
   if (scene >= 0) setScene(scene == 1);
+  takes.poll();
 
   const int lat = engine.latencySamples();
   if (lat != seenLatency_) { seenLatency_ = lat; setLatencySamples(lat); }

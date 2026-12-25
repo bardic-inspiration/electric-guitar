@@ -57,7 +57,7 @@ void Knob::paint(juce::Graphics& g) {
   const bool hot = dragging_;                                        // in hand: the lamp comes on
   const juce::Colour ink = onLcd ? p.lcdInk : p.ink, ink2 = onLcd ? p.lcdInk2 : p.ink2, lamp = onLcd ? p.lamp : p.accent;
   auto r = getLocalBounds().toFloat();
-  const float alpha = hot ? 1.0f : dim_ ? 0.62f : off_ ? 0.75f : 1.0f;
+  const float alpha = hot ? 1.0f : dim_ ? 0.66f : off_ ? 0.75f : 1.0f;
   drawLabel(g, label_, r.removeFromTop(12), juce::Justification::centred, ink2.withMultipliedAlpha(alpha), 9.0f, 0.09f);
   const auto val = r.removeFromBottom(14);
   const float d = juce::jmin(r.getHeight(), r.getWidth() - 2, 46.0f);

@@ -22,7 +22,7 @@ Palette make(bool dark) {
     p.bg = C(0xff5d656c); p.panel = C(0xffc1c6ca); p.face = C(0xffd9dde0);
     p.ink = C(0xff14181c); p.ink2 = C(0xff363f47);
     p.line = black.withAlpha(0.26f); p.line2 = C(0xff20282f).withAlpha(0.45f); p.track = C(0xff20282f).withAlpha(0.24f); p.hi = white.withAlpha(0.75f);
-    p.accent = C(0xffa85600); p.alert = C(0xffa41d13); p.onLamp = C(0xff1c1204);
+    p.accent = C(0xffa85600); p.alert = C(0xff9c1a10); p.onLamp = C(0xff1c1204);
     p.key = C(0xffe7eaec); p.sel = C(0xff2b333a); p.onSel = C(0xfff2f5f7); p.well = C(0xffe9ecee); p.slot = C(0xff2b333a); p.cap = C(0xff23282d);
   }
   // the glass is the same at any hour, and so are the pointers

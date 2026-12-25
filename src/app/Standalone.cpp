@@ -105,7 +105,7 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
         if (view == "listen") e->showListen(true);
         if (view == "tuner") proc_->setTuner(true);
       }
-      playDemo(view == "tuner");
+      playDemo(view == "tuner", view == "band");
       juce::Timer::callAfterDelay(900, [this, shot] {
         if (auto* e = window_ ? window_->editor() : nullptr) {
           const juce::Image img = e->createComponentSnapshot(e->getLocalBounds(), true, 2.0f);
@@ -366,10 +366,11 @@ class App : public juce::JUCEApplication, public StandaloneHost, private juce::C
 
   // For screenshots: run a few seconds of the test phrase through the rig so the scope, the
   // meters and the tuner have something to show.
-  void playDemo(bool singleNote) {
+  void playDemo(bool singleNote, bool withBand) {
     const double sr = 48000;
     const int block = 128;
     proc_->prepareToPlay(sr, block);
+    if (withBand) proc_->engine.command("band", 2);
     gx::Audio in = gx::phrase("mixed", sr, 3.2);
     if (singleNote) in.l = gx::sine(110.4, 2.0, sr, 0.2f);     // an A string, a touch sharp
     juce::AudioBuffer<float> buf(2, block);

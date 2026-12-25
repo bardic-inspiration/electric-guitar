@@ -16,7 +16,7 @@ TEST(modules, every_module_is_well_formed) {
     ids.push_back(m.id);
     CHECK(m.order >= lastOrder);
     lastOrder = m.order;
-    CHECK(!m.name.empty() && !m.tag.empty() && m.params.size() <= 8);
+    CHECK(!m.name.empty() && !m.tag.empty() && (m.wide == 0 || m.params.size() <= 8));     // eight knobs fit a card
     for (const ParamDef& p : m.params) {
       CHECK_MSG(p.max > p.min && p.def >= p.min && p.def <= p.max, "%s.%s range", m.id.c_str(), p.key.c_str());
       CHECK(!p.log || p.min > 0);

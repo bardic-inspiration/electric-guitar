@@ -11,6 +11,11 @@
 //   gx level   [--target LUFS]            loudness of every patch against the target
 //   gx calibrate-amp [--out FILE.inc]     loudness compensation table for the amp's gain knob
 //   gx latency                            samples of delay each module adds when enabled
+//   gx band    [--style NAME] [--beat NAME] [--bass NAME] [--prog NAME] [--key A] [--scale MINOR] [--kit K] [--tone T]
+//              [--bpm N] [--bars 8] [--only drums|bass] [--patch NAME [--phrase KIND | --in FILE.wav]] [--sr] [--block]
+//              [--tail 2] [--set ...] [--out FILE.wav]       the backing band, alone or under a patch
+//   gx band --hit KIT/INSTRUMENT [--vel 9] --out FILE.wav     one drum, dry
+//   gx band --level | --calibrate         loudness of every beat and bassline; --calibrate rewrites src/dsp/band/trim.inc
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -23,6 +28,8 @@
 #include <fstream>
 #include <sstream>
 #include "analysis.h"
+#include "band/drums.h"
+#include "band/patterns.h"
 #include "core/math.h"
 #include "engine.h"
 #include "offline.h"
@@ -374,6 +381,160 @@ int cmdLatency() {
   return 0;
 }
 
+// ---------- the band ----------
+
+constexpr double kDrumTarget = -25.5, kBassTarget = -26.0;   // LUFS at level 0 dB; together they sit just under a patch
+
+bool option(Engine& e, const char* id, const std::string& v) {
+  const int i = e.paramIndex(id);
+  const int o = optionIndex(*e.param(i).def, v);
+  if (o < 0) { std::fprintf(stderr, "%s has no \"%s\"\n", id, v.c_str()); return false; }
+  e.set(i, float(o));
+  return true;
+}
+// The band over `in` (which may be silence), from the first beat, stopped at the end of the music.
+Audio playBand(Engine& e, const Audio& in, int block, double tail) {
+  e.reset();
+  e.set("tempo.count", 0);
+  e.command("band", 2);
+  Audio out = render(e, in, block);
+  e.command("band", 3);
+  Audio quiet;
+  quiet.sr = in.sr;
+  quiet.l.assign(size_t(tail * in.sr), 0.0f);
+  const Audio end = render(e, quiet, block);
+  out.l.insert(out.l.end(), end.l.begin(), end.l.end());
+  out.r.insert(out.r.end(), end.r.begin(), end.r.end());
+  return out;
+}
+Audio silence(double sr, double seconds) { Audio a; a.sr = sr; a.l.assign(size_t(seconds * sr), 0.0f); return a; }
+void effectsOff(Engine& e) { for (int s = 0; s < e.numSlots(); s++) if (e.slot(s).on >= 0) e.set(e.slot(s).on, 0); }
+double barsToSeconds(Engine& e, double bars) { return bars * 4 * 60 / double(e.get("tempo.bpm")); }
+
+double levelOf(Engine& e, bool drums, int beat, int kit, int bass, int tone, double bars) {
+  e.set("band.drumson", drums ? 1.0f : 0.0f); e.set("band.basson", drums ? 0.0f : 1.0f);
+  e.set("band.beat", float(beat)); e.set("band.kit", float(kit + 1));
+  e.set("band.bass", float(bass)); e.set("band.tone", float(tone + 1));
+  if (drums) { e.set("tempo.bpm", band::beats()[size_t(beat)].bpm); return loudness(playBand(e, silence(48000, barsToSeconds(e, bars)), 64, 0)); }
+  double sum = 0;
+  int n = 0;
+  for (int key : { 0, 4, 9 }) {                            // C, E and A: high, low and in between on the neck
+    e.set("band.key", float(key));
+    sum += loudness(playBand(e, silence(48000, barsToSeconds(e, bars)), 64, 0)); n++;
+  }
+  return sum / n;
+}
+
+int cmdBandLevel(bool write) {
+  Engine e;
+  e.setLooperSeconds(1);
+  e.prepare(48000);
+  effectsOff(e);
+  e.set("band.fill", 0); e.set("band.prog", 0);
+  std::vector<std::vector<double>> drum, low;
+  double worst = 0;
+  for (size_t b = 0; b < band::beats().size(); b++) {
+    drum.emplace_back();
+    std::printf("%-16s", band::beats()[b].name.c_str());
+    for (int k = 0; k < band::kKits; k++) {
+      const double have = levelOf(e, true, int(b), k, 0, 0, 4);
+      drum.back().push_back(std::clamp(double(band::beatTrim(int(b), k)) + kDrumTarget - have, -24.0, 24.0));
+      worst = std::max(worst, std::abs(have - kDrumTarget));
+      std::printf(" %6.1f%s", have, k == int(band::beats()[b].kit) ? "*" : " ");
+    }
+    std::printf("\n");
+  }
+  std::printf("\n");
+  for (size_t b = 0; b < band::basses().size(); b++) {
+    low.emplace_back();
+    std::printf("%-16s", band::basses()[b].name.c_str());
+    e.set("tempo.bpm", 110);
+    for (int k = 0; k < band::kTones; k++) {
+      const double have = levelOf(e, false, 0, 0, int(b), k, double(band::basses()[b].line.bars) * 2);
+      low.back().push_back(std::clamp(double(band::bassTrim(int(b), k)) + kBassTarget - have, -24.0, 24.0));
+      worst = std::max(worst, std::abs(have - kBassTarget));
+      std::printf(" %6.1f%s", have, k == int(band::basses()[b].tone) ? "*" : " ");
+    }
+    std::printf("\n");
+  }
+  std::printf("\nfarthest from the target: %.1f dB\n", worst);
+  if (!write) return 0;
+  std::string text = "// Written by `gx band --calibrate`. dB, one row per beat (kits across) and per bassline (tones across).\n";
+  const auto table = [&text](const char* name, const std::vector<std::vector<double>>& t) {
+    char b[96];
+    std::snprintf(b, sizeof b, "const float %s[%d][%d] = {\n", name, int(t.size()), int(t[0].size()));
+    text += b;
+    for (const auto& row : t) {
+      text += "  {";
+      for (size_t k = 0; k < row.size(); k++) { std::snprintf(b, sizeof b, " %.1ff%s", row[k], k + 1 < row.size() ? "," : ""); text += b; }
+      text += " },\n";
+    }
+    text += "};\n";
+  };
+  table("kBeatTrim", drum);
+  table("kBassTrim", low);
+  std::ofstream f(GX_SOURCE_DIR "/src/dsp/band/trim.inc", std::ios::binary);
+  f << text;
+  if (!f) { std::fprintf(stderr, "cannot write trim.inc\n"); return 2; }
+  return 0;
+}
+
+int cmdBand(const Args& a) {
+  if (a.has("level") || a.has("calibrate")) return cmdBandLevel(a.has("calibrate"));
+  const double sr = a.num("sr", 48000);
+  Audio out;
+  if (a.has("hit")) {
+    static const char* const insts[] = { "KICK", "SNARE", "RIM", "CLAP", "HAT", "PEDAL", "OPEN", "RIDE", "BELL", "CRASH", "TOMHI", "TOMMID", "TOMLO", "SHAKER", "TAMB", "SWISH" };
+    const std::string what = a.str("hit"), inst = what.substr(what.find('/') + 1);
+    int kit = -1, in = -1;
+    for (int k = 0; k < band::kKits; k++) if (what.rfind(std::string(band::kitName(k)) + "/", 0) == 0) kit = k;
+    for (int k = 0; k < band::kInsts; k++) if (inst == insts[k]) in = k;
+    if (kit < 0 || in < 0) { std::fprintf(stderr, "no such drum: %s\n", what.c_str()); return 2; }
+    const auto tables = band::NoiseTables::get(sr);
+    out.sr = sr;
+    out.l.assign(size_t(sr * a.num("seconds", 3)), 0.0f); out.r = out.l;
+    std::vector<float> room = out.l;
+    band::DrumVoice v;
+    v.strike(band::kitSpec(kit).inst[size_t(in)], in, float(a.num("vel", 9)) / 9, 0.5f, *tables, uint32_t(a.num("seed", 1)));
+    v.render(out.l.data() + 480, out.r.data() + 480, room.data() + 480, out.frames() - 480);
+  } else {
+    Engine e;
+    e.setLooperSeconds(1);
+    e.prepare(sr);
+    effectsOff(e);
+    if (a.has("style")) {
+      const band::Style* st = nullptr;
+      for (const auto& s : band::styles()) if (s.name == a.str("style")) st = &s;
+      if (!st) { std::fprintf(stderr, "no style \"%s\"\n", a.str("style").c_str()); return 2; }
+      e.set("band.beat", float(st->beat)); e.set("band.bass", float(st->bass)); e.set("band.prog", float(st->prog)); e.set("tempo.bpm", st->bpm);
+    }
+    for (const char* k : { "beat", "bass", "prog", "key", "scale", "kit", "tone" })
+      if (a.has(k) && !option(e, (std::string("band.") + k).c_str(), a.str(k))) return 2;
+    if (a.has("beat") && !a.has("bpm")) e.set("tempo.bpm", band::beats()[size_t(e.get("band.beat"))].bpm);
+    if (a.has("bpm")) e.set("tempo.bpm", float(a.num("bpm", 120)));
+    if (a.str("only") == "drums") e.set("band.basson", 0);
+    if (a.str("only") == "bass") e.set("band.drumson", 0);
+    Audio in = silence(sr, barsToSeconds(e, a.num("bars", 8)));
+    if (a.has("patch")) {
+      PatchBank bank(e);
+      if (!loadBank(a, bank)) return 2;
+      const int i = bank.find(a.str("patch"));
+      if (i < 0) { std::fprintf(stderr, "no patch \"%s\"\n", a.str("patch").c_str()); return 2; }
+      bank.apply(e, i, a.str("scene") == "b");
+      in = input(a, sr);
+    }
+    for (const auto& s : a.sets) applySet(e, s);
+    const auto t0 = std::chrono::steady_clock::now();
+    out = playBand(e, in, int(a.num("block", 64)), a.num("tail", 2));
+    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("cpu %.2f%%  limiter %.1f dB  ", 100 * took * sr / out.frames(), double(linToDb(e.takeLimiterGain())));
+  }
+  const Fingerprint f = fingerprint(out);
+  std::printf("%.1f LUFS  peak %.1f dB  crest %.1f dB  width %.2f\n", f.lufs, f.peak, f.crest, f.width);
+  if (a.has("out") && !writeWav(a.str("out"), out, int(a.num("bits", 24)))) { std::fprintf(stderr, "cannot write %s\n", a.str("out").c_str()); return 2; }
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -385,6 +546,7 @@ int main(int argc, char** argv) {
   if (a.cmd == "level") return cmdLevel(a);
   if (a.cmd == "calibrate-amp") return cmdCalibrateAmp(a);
   if (a.cmd == "latency") return cmdLatency();
-  std::fprintf(stderr, "usage: gx info | render | show | bench | level | calibrate-amp | latency   (see tools/gx.cpp)\n");
+  if (a.cmd == "band") return cmdBand(a);
+  std::fprintf(stderr, "usage: gx info | render | show | bench | level | calibrate-amp | latency | band   (see tools/gx.cpp)\n");
   return 1;
 }

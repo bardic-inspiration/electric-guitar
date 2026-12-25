@@ -112,7 +112,7 @@ class Processor : public juce::AudioProcessor, private juce::Timer {
   bool sceneB_ = false, dirty_ = false, tuner_ = false, wasMuted_ = false;
   juce::AudioBuffer<float> scratch_;
   double rate_ = 48000;
-  int block_ = 0, looper_ = -1, trim_ = -1;
+  int block_ = 0, looper_ = -1, band_ = -1, trim_ = -1;
   std::atomic<int> midiProgram_{ -1 }, midiScene_{ -1 };
   uint32_t seenOverruns_ = 0, seenFaults_ = 0;
   int seenLatency_ = -1;

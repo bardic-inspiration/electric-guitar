@@ -62,7 +62,7 @@ Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p),
   save_.setTooltip("Save what you hear as your own patch  [Ctrl+S]");
   rec_.setTooltip("Record the dry guitar and the finished sound  [R]");
   takesBtn_.setTooltip("Your recordings: play them through any patch");
-  bandBtn_.setTooltip("Drums and bass to play along to  [G]");
+  bandBtn_.setTooltip("Drums and bass to play along to  [G], play / stop  [Shift+G]");
   listenBtn_.setTooltip("Notes, chords and the key you are playing in  [L]");
   tuner_.setTooltip("Tuner  [T]");
   mute_.setTooltip("Mute the output  [M]");
@@ -204,6 +204,7 @@ void Editor::timerCallback() {
     takesBtn_.setLit(takes_.isVisible());
     takesBtn_.setDot(proc_.takes.playing().isNotEmpty() ? 2 : 0);
     bandBtn_.setLit(band_.isVisible());
+    bandBtn_.setDot(band_.playing() ? 2 : 0);
     listenBtn_.setLit(listen_.isVisible());
     diagBtn_.setLit(diag_.isVisible());
     patch_.setLit(browser_.isVisible());
@@ -314,7 +315,7 @@ bool Editor::keyPressed(const juce::KeyPress& k) {
     case 'm': if (!proc_.tuner()) proc_.engine.setMute(!proc_.engine.muted()); return true;
     case 'p': showBrowser(!browser_.isVisible()); return true;
     case 'd': showDiagnostics(!diag_.isVisible()); return true;
-    case 'g': showBand(!band_.isVisible()); return true;
+    case 'g': if (k.getModifiers().isShiftDown()) band_.toggle(); else showBand(!band_.isVisible()); return true;
     case 'l': showListen(!listen_.isVisible()); return true;
     case 'k': proc_.engine.command("tempo", 1); return true;
     case '.': proc_.tapTempo(); return true;

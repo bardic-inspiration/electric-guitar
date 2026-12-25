@@ -50,6 +50,7 @@ class Tempo final : public Module {
     t.inc = double(t.bpm) / 60.0 / fs_;
     level_ = p[kClick];
     if (s.startRequest) { s.startRequest = false; pendingStart_ = true; }
+    if (s.stopRequest) { s.stopRequest = false; pendingStop_ = true; }
     if (pendingStop_) { t.playing = false; pendingStop_ = false; pendingStart_ = false; }
     if (pendingStart_ && !t.playing) {
       t.playing = true; t.phase = 0;
@@ -107,6 +108,7 @@ class Tempo final : public Module {
   };
   void strike(int beat, const Transport& t) {
     const bool count = beat < t.countBeats, first = beat % t.beats == 0;
+    if (!count && double(beat) >= t.clickUntil) return;    // the band is keeping time
     const float g = count ? std::max(level_, 0.5f) : level_;
     if (g < 0.005f) return;
     voice_.active = true; voice_.t = 0;

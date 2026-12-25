@@ -84,6 +84,7 @@ Processor::Processor()
     jassert(params_.back() && raw_.back());
   }
   looper_ = engine.slotIndex("looper");
+  band_ = engine.slotIndex("band");
   trim_ = engine.paramIndex("in.gain");
   std::string err;
   if (!bank.loadFactory(&err)) logf(LogLevel::Error, "patches", "factory bank: %s", err.c_str());
@@ -117,7 +118,7 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
   juce::ScopedNoDenormals noDenormals;
   for (int i = 0; i < engine.numParams(); i++) engine.set(i, raw_[size_t(i)]->load(std::memory_order_relaxed));
 
-  // Program changes pick patches; CC 64 (a footswitch) picks the scene; CC 80 / 81 work the looper.
+  // Program changes pick patches; CC 64 (a footswitch) picks the scene; CC 80 / 81 work the looper, CC 82 the band.
   for (const auto meta : midi) {
     const auto m = meta.getMessage();
     if (m.isProgramChange()) midiProgram_.store(m.getProgramChangeNumber());
@@ -126,6 +127,7 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
       if (cc == 64) midiScene_.store(v >= 64 ? 1 : 0);
       else if (cc == 80 && v >= 64 && looper_ >= 0) engine.module(looper_).command(1, 0);
       else if (cc == 81 && v >= 64 && looper_ >= 0) engine.module(looper_).command(2, 0);
+      else if (cc == 82 && v >= 64) engine.module(band_).command(1, 0);
     }
   }
   midi.clear();

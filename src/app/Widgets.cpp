@@ -185,7 +185,9 @@ void Btn::paint(juce::Graphics& g) {
   const juce::Colour text = fill ? (alert_ ? (isDark() ? p.onLamp : p.onSel) : accent_ ? p.onLamp : onLcd ? p.lcd : p.onSel) : quiet_ ? ink2 : ink.withMultipliedAlpha(isEnabled() ? 1.0f : 0.5f);
   auto tr = full;
   if (dot_) {
-    drawLamp(g, juce::Rectangle<float>(3, 10).withCentre({ full.getX() + 9, full.getCentreY() }), dot_ == 2, fill ? text : lamp);
+    const auto led = juce::Rectangle<float>(3, 10).withCentre({ full.getX() + 9, full.getCentreY() });
+    if (onLcd && dot_ != 2) { g.setColour(p.lcd3); g.fillRoundedRectangle(led, 1.5f); }
+    else drawLamp(g, led, dot_ == 2, fill ? text : lamp);
     tr = tr.withTrimmedLeft(11);
   }
   if (icon) { icon(g, tr, text); return; }

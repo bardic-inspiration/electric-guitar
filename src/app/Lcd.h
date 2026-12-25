@@ -20,6 +20,7 @@ class Lcd : public juce::Component {
   void mouseMove(const juce::MouseEvent&) override;
   void mouseExit(const juce::MouseEvent&) override;
   std::function<void()> onPatchClick;
+  std::function<void(const std::string& id)> onPage;             // the tag of a module that has a page instead of a card
 
  private:
   void paintGlass(juce::Graphics&);

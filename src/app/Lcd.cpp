@@ -299,7 +299,7 @@ void Lcd::paintChain(juce::Graphics& g) {
     const auto b = chainBox_[i].toFloat();
     if (!touches(g, b)) continue;
     const auto& s = proc_.engine.slot(chain_[i]);
-    const bool on = chainOn_[i] != 0, sw = s.on >= 0, hover = hover_ == int(i) && sw;
+    const bool on = chainOn_[i] != 0, sw = s.on >= 0, hover = hover_ == int(i) && (sw || s.info->wide == 0);
     // a bright tag over a lit bar: on. No bar at all: cannot be switched off
     drawLabel(g, S(s.info->tag), b.withTrimmedBottom(7), juce::Justification::centred, hover ? p.lcdInk : on ? (sw ? p.lamp : p.lcdInk2) : p.lcdInk2.withAlpha(0.70f), 10.5f, 0.12f, on && sw);
     if (!sw) continue;
@@ -321,7 +321,7 @@ int Lcd::stationAt(juce::Point<int> pt) const {
 
 bool Lcd::clickable(juce::Point<int> pt) const {
   const int h = chainAt(pt);
-  return h >= 0 ? proc_.engine.slot(chain_[size_t(h)]).on >= 0 : stationAt(pt) >= 0 || (!proc_.tuner() && patchArea_.contains(pt));
+  return h >= 0 ? proc_.engine.slot(chain_[size_t(h)]).on >= 0 || proc_.engine.slot(chain_[size_t(h)]).info->wide == 0 : stationAt(pt) >= 0 || (!proc_.tuner() && patchArea_.contains(pt));
 }
 
 void Lcd::mouseMove(const juce::MouseEvent& e) {
@@ -337,7 +337,8 @@ void Lcd::mouseDown(const juce::MouseEvent& e) {
   const int h = chainAt(e.getPosition()), st = stationAt(e.getPosition());
   if (h >= 0) {
     const auto& s = proc_.engine.slot(chain_[size_t(h)]);
-    if (s.on >= 0) proc_.setValue(s.on, proc_.value(s.on) > 0.5f ? 0.0f : 1.0f);
+    if (s.info->wide == 0) { if (onPage) onPage(s.info->id); }
+    else if (s.on >= 0) proc_.setValue(s.on, proc_.value(s.on) > 0.5f ? 0.0f : 1.0f);
   } else if (st >= 0 && stations_[size_t(st)] < proc_.bank.size()) proc_.selectPatch(stations_[size_t(st)]);
   else if (!proc_.tuner() && patchArea_.contains(e.getPosition()) && onPatchClick) onPatchClick();
 }

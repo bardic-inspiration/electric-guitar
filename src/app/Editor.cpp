@@ -1,5 +1,6 @@
 #include "Editor.h"
 #include <cmath>
+#include <iterator>
 #include "log.h"
 
 namespace gxapp {
@@ -10,7 +11,7 @@ namespace {
 constexpr int kPad = 8, kSeam = 3, kBar = 44, kLcdH = 172, kFace = kBar + kLcdH + 8, kFoot = 22;
 int gEditors = 0;     // message thread only
 // key, what it does; the first two are the standalone app's
-const char* kKeys[][2] = { { "Space", "loop" }, { "Enter", "stop" }, { "Tab", "scene" }, { "\xe2\x80\xb9 \xe2\x80\xba", "patch" }, { "1-9", "pick" }, { "P", "patches" }, { "G", "band" }, { "L", "listen" },
+const char* kKeys[][2] = { { "Space", "loop" }, { "Enter", "stop" }, { "Tab", "scene" }, { "\xe2\x86\x90 \xe2\x86\x92", "patch" }, { "1-9", "pick" }, { "P", "patches" }, { "G", "band" }, { "L", "listen" },
                            { "R", "record" }, { "T", "tuner" }, { "M", "mute" }, { "K", "click" }, { ".", "tap" }, { "D", "diag" } };
 }
 
@@ -57,6 +58,7 @@ Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), proc_(p), lcd_(p),
   addAndMakeVisible(*content_);
   content_->addAndMakeVisible(lcd_);
   lcd_.onPatchClick = [this] { showBrowser(!browser_.isVisible()); };
+  lcd_.onPage = [this](const std::string& id) { if (id == "band") showBand(!band_.isVisible()); };
   for (int s = 0; s < proc_.engine.numSlots(); s++) content_->addAndMakeVisible(cards_.add(new ModuleCard(proc_, s)));
   content_->addChildComponent(browser_);
   content_->addChildComponent(takes_);

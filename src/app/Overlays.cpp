@@ -42,7 +42,9 @@ void PatchBrowser::layout() {
   for (int i = 0; i < proc_.bank.size(); i++)
     if (S(proc_.bank.at(i).bank) == bank_) shown_.push_back(i);
   tile_.clear();
-  const int cols = 3, gap = 3, h = 84;
+  bool notes = false;
+  for (int i : shown_) notes = notes || !proc_.bank.at(i).note.empty();
+  const int cols = 3, gap = 3, h = notes ? 78 : 38;
   const int w = (tiles_.getWidth() - gap * (cols - 1)) / cols;
   for (int k = 0; k < int(shown_.size()); k++)
     tile_.push_back({ tiles_.getX() + (k % cols) * (w + gap), tiles_.getY() + (k / cols) * (h + gap), w, h });
@@ -80,7 +82,7 @@ void PatchBrowser::paint(juce::Graphics& g) {
     if (!touches(g, t)) continue;
     const bool sel = shown_[k] == proc_.patch(), hover = hover_ == int(k);
     if (sel) drawPlate(g, t, p.face, kKeyR, int(k));
-    else drawWell(g, t, hover ? p.track.interpolatedWith(p.ink, 0.10f) : p.track.withMultipliedAlpha(0.35f));
+    else drawWell(g, t, hover ? p.ink.withAlpha(0.08f) : p.track.withMultipliedAlpha(0.35f));
     auto in = t.reduced(12, 9);
     auto top = in.removeFromTop(19);
     drawLamp(g, juce::Rectangle<float>(4, 13).withCentre({ in.getX() + 3, top.getCentreY() }), sel);
@@ -227,7 +229,7 @@ void TakesPage::paint(juce::Graphics& g) {
     if (!r.intersects(rows_)) continue;
     const auto c = cells(r);
     const bool on = takes.playing() == t.id, hover = hover_ == i;
-    drawWell(g, r.toFloat(), hover ? p.track.interpolatedWith(p.ink, 0.10f) : p.track.withMultipliedAlpha(0.45f));
+    drawWell(g, r.toFloat(), hover ? p.ink.withAlpha(0.08f) : p.track.withMultipliedAlpha(0.35f));
     if (on) {
       g.setColour(p.accent.withAlpha(0.22f));
       g.fillRoundedRectangle(r.toFloat().reduced(1).withWidth(float(r.getWidth() - 2) * float(takes.position())), kKeyR - 1);
@@ -241,7 +243,7 @@ void TakesPage::paint(juce::Graphics& g) {
     text(t.patch, c.patch, p.ink);
     text(clock(t.seconds), c.length, p.ink);
     const bool bad = t.clipped || t.gaps;
-    text(t.peakDb <= -120.0f ? juce::String("?") : juce::String(t.peakDb, 1) + " dB" + (t.clipped ? "  clipped" : t.gaps ? "  gaps" : ""), c.level, bad ? p.alert : p.ink);
+    text(t.peakDb <= -120.0f ? juce::String("?") : number(t.peakDb, 1) + " dB" + (t.clipped ? "  clipped" : t.gaps ? "  gaps" : ""), c.level, bad ? p.alert : p.ink);
     text(t.note.isNotEmpty() ? t.note : juce::String("add a note"), c.note, t.note.isNotEmpty() ? p.ink : p.ink2.withAlpha(hover ? 1.0f : 0.7f));
     drawLabel(g, "del", c.del.toFloat(), juce::Justification::centred, hover ? p.ink : p.ink2, 9.0f, 0.08f);
   }
